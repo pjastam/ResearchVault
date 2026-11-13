@@ -91,65 +91,6 @@ class TestVeiligPad(unittest.TestCase):
 
 
 
-class TestGecachteAudio(unittest.TestCase):
-    """Regressietests bij de gemiste podcast-transcripten van 22 aug 2026.
-
-    Twee omny.fm-afleveringen stonden als itemType `webpage` in Zotero, glipten langs
-    de transcript-gate en strandden daarna op een lege bundle.
-    """
-
-    # De URL die het destijds niet haalde (item 85XZCZSR).
-    OMNY = ("https://omny.fm/shows/de-universiteit-van-nederland-podcast/"
-            "852-wat-is-de-prijs-van-een-dalend-geboortecijfer")
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.cache = Path(self.tmp.name)
-        self._origineel = srv.TRANSCRIPT_CACHE_DIR
-        srv.TRANSCRIPT_CACHE_DIR = self.cache
-
-    def tearDown(self):
-        srv.TRANSCRIPT_CACHE_DIR = self._origineel
-        self.tmp.cleanup()
-
-    def _schrijf_cache(self, url, **velden):
-        import hashlib as _h
-        naam = f"podcast_{_h.md5(url.encode()).hexdigest()}.json"
-        (self.cache / naam).write_text(json.dumps(velden), encoding="utf-8")
-
-    def test_cache_met_audio_url_telt_als_audio(self):
-        self._schrijf_cache(self.OMNY, audio_url="https://traffic.omny.fm/d/clips/x.mp3",
-                            text="show notes")
-        self.assertTrue(srv._heeft_gecachete_audio(self.OMNY))
-
-    def test_geen_cache_geen_bewijs(self):
-        # aireport.nl: staat niet in feedreader-list.txt, dus geen cache-entry.
-        self.assertFalse(srv._heeft_gecachete_audio("http://www.aireport.nl/podcast/s/x"))
-
-    def test_cache_zonder_audio_url_telt_niet(self):
-        # Alleen show notes, geen enclosure → geen bewijs van een downloadbaar bestand.
-        self._schrijf_cache(self.OMNY, text="alleen show notes")
-        self.assertFalse(srv._heeft_gecachete_audio(self.OMNY))
-
-    def test_lege_audio_url_telt_niet(self):
-        self._schrijf_cache(self.OMNY, audio_url="")
-        self.assertFalse(srv._heeft_gecachete_audio(self.OMNY))
-
-    def test_lege_url(self):
-        self.assertFalse(srv._heeft_gecachete_audio(""))
-
-    def test_stukke_json_klapt_niet(self):
-        import hashlib as _h
-        naam = f"podcast_{_h.md5(self.OMNY.encode()).hexdigest()}.json"
-        (self.cache / naam).write_text("{niet: geldig", encoding="utf-8")
-        self.assertFalse(srv._heeft_gecachete_audio(self.OMNY))
-
-    def test_andere_url_deelt_de_cache_niet(self):
-        # Een paper met een URL mag nooit een treffer geven.
-        self._schrijf_cache(self.OMNY, audio_url="https://traffic.omny.fm/d/clips/x.mp3")
-        self.assertFalse(srv._heeft_gecachete_audio("https://doi.org/10.1234/abcd"))
-
-
 class TestScoreSnapshot(unittest.TestCase):
     """Tests bij de stille mislukking van 26 sep 2026.
 
@@ -220,6 +161,108 @@ class TestScoreSnapshot(unittest.TestCase):
         scores, _, status = srv.lees_score_snapshot(self.pad)
         self.assertEqual(status, "ok")
         self.assertIsNone(scores["CCCC3333"]["score"])
+
+
+class TestWachtrij(unittest.TestCase):
+    """Fase 3 (ADR-A2): de server legt verzoeken neer en leest momentopnamen; meer niet."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.map = Path(self.tmp.name)
+        srv._in_wachtrij.clear()
+
+    def tearDown(self):
+        srv._in_wachtrij.clear()
+        self.tmp.cleanup()
+
+    def test_regel_draagt_alleen_handeling_sleutel_en_tijd(self):
+        q = self.map / "q.jsonl"
+        srv.zet_in_wachtrij("go", "AAAAAAAA", q)
+        regel = json.loads(q.read_text())
+        self.assertEqual(set(regel), {"op", "key", "ts"})
+        self.assertEqual((regel["op"], regel["key"]), ("go", "AAAAAAAA"))
+
+    def test_regels_worden_toegevoegd_niet_overschreven(self):
+        q = self.map / "q.jsonl"
+        srv.zet_in_wachtrij("go", "AAAAAAAA", q)
+        srv.zet_in_wachtrij("nogo", "BBBBBBBB", q)
+        self.assertEqual(len(q.read_text().splitlines()), 2)
+
+    def test_neergelegd_verzoek_is_pending_tot_de_verwerker_het_oppakt(self):
+        srv.zet_in_wachtrij("summarize", "AAAAAAAA", self.map / "q.jsonl")
+        jobs = self.map / "jobs.json"
+        self.assertEqual(srv.lees_jobs(jobs)["jobs"]["sum_AAAAAAAA"]["status"], "pending")
+        jobs.write_text(json.dumps({"jobs": {"sum_AAAAAAAA": {
+            "status": "done", "updated": 9999999999}}}))
+        self.assertEqual(srv.lees_jobs(jobs)["jobs"]["sum_AAAAAAAA"]["status"], "done")
+        self.assertEqual(srv._in_wachtrij, {})
+
+    def test_oude_status_verdringt_een_nieuw_verzoek_niet(self):
+        jobs = self.map / "jobs.json"
+        jobs.write_text(json.dumps({"jobs": {"AAAAAAAA": {"status": "error", "updated": 1}}}))
+        srv.zet_in_wachtrij("go", "AAAAAAAA", self.map / "q.jsonl")
+        self.assertEqual(srv.lees_jobs(jobs)["jobs"]["AAAAAAAA"]["status"], "pending")
+
+    def test_jobs_van_gisteren_tellen_niet_mee(self):
+        import time as _t
+        jobs = self.map / "jobs.json"
+        jobs.write_text(json.dumps({"jobs": {
+            "OUD00000": {"status": "done", "updated": _t.time() - srv._JOB_VENSTER - 60},
+            "NIEUW000": {"status": "done", "updated": _t.time()}}}))
+        self.assertEqual(set(srv.lees_jobs(jobs)["jobs"]), {"NIEUW000"})
+
+    def test_verversen_is_geen_job(self):
+        srv.zet_in_wachtrij("refresh", "", self.map / "q.jsonl")
+        self.assertEqual(srv.lees_jobs(self.map / "jobs.json")["jobs"], {})
+
+    def test_stuk_statusbestand_klapt_niet(self):
+        jobs = self.map / "jobs.json"
+        jobs.write_text("{half")
+        self.assertEqual(srv.lees_jobs(jobs), {"jobs": {}, "paused": None})
+
+    def test_pauze_komt_mee(self):
+        jobs = self.map / "jobs.json"
+        jobs.write_text(json.dumps({"jobs": {}, "paused": {"reden": "rem"}}))
+        self.assertEqual(srv.lees_jobs(jobs)["paused"], {"reden": "rem"})
+
+
+class TestItemlijst(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pad = Path(self.tmp.name) / "inbox-items.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_geldige_lijst(self):
+        self.pad.write_text(json.dumps({"generated_at": "2026-11-13T12:00:00+01:00",
+                                        "items": [{"key": "AAAAAAAA"}]}))
+        items, wanneer, status = srv.lees_itemlijst(self.pad)
+        self.assertEqual((len(items), status), (1, "ok"))
+        self.assertTrue(wanneer)
+
+    def test_lege_inbox_is_ok(self):
+        self.pad.write_text(json.dumps({"generated_at": "x", "items": []}))
+        self.assertEqual(srv.lees_itemlijst(self.pad)[2], "ok")
+
+    def test_ontbrekend_bestand_is_geen_lege_inbox(self):
+        self.assertEqual(srv.lees_itemlijst(self.pad), ([], None, "ontbreekt"))
+
+    def test_stukke_of_verkeerde_vorm(self):
+        for inhoud in ("{half", "[]", json.dumps({"items": "geen lijst"}), json.dumps({"x": 1})):
+            self.pad.write_text(inhoud)
+            self.assertEqual(srv.lees_itemlijst(self.pad)[2], "onleesbaar", inhoud)
+
+
+class TestGeenZotero(unittest.TestCase):
+    """De server mag geen proces meer starten en geen Zotero-script meer kennen."""
+
+    def test_geen_subprocess_en_geen_zoteroscripts(self):
+        bron = (Path(__file__).resolve().parent / "feedreader-server.py").read_text()
+        for verboden in ("import subprocess", "zotero-inbox.py", "zotero-remove-from-inbox.py",
+                         "build-zotero-bundle.py", "attach-transcript.py", "summarize_item.py",
+                         "ZOTERO_ACCESS", "wiki_backend"):
+            self.assertNotIn(verboden, bron)
 
 
 if __name__ == "__main__":

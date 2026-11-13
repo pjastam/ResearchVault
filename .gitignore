@@ -16,6 +16,9 @@
 # Feedreader — gegenereerde output en persoonlijke leesgeschiedenis
 .claude/score_log.jsonl
 .claude/skip_queue.jsonl
+.claude/go_queue.jsonl
+.claude/go_queue.held.jsonl
+.claude/inbox-removals.jsonl
 .claude/read_queue.jsonl
 .claude/transcript_cache/
 .claude/article_cache/
