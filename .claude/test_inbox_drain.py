@@ -77,6 +77,8 @@ class MetMap(unittest.TestCase):
         self.antwoorden = {}          # script → (returncode, stdout-dict)
         self.inbox = dict(INBOX)
         self.ingest_uitkomst = {"status": "ok"}
+        self.starts = []
+        self.zotero_start_lukt = False
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -91,6 +93,7 @@ class MetMap(unittest.TestCase):
             draai=self._draai, inbox=lambda: self.inbox,
             ingest=lambda pad: self.ingest_uitkomst,
             push=lambda titel, bericht: self.pushes.append((titel, bericht)),
+            start_zotero=lambda: self.starts.append(1) or self.zotero_start_lukt,
             jobs_pad=self.map / "jobs.json", items_pad=self.map / "items.json",
             removals_pad=self.map / "removals.jsonl", held_pad=self.map / "held.jsonl", **kw)
 
@@ -128,6 +131,30 @@ class TestVertrouwensgrens(MetMap):
         self.assertIn("Echte titel", args)
         self.assertEqual(args[args.index("--type") + 1], "paper")
         self.assertEqual(self.jobs()["sum_AAAAAAAA"]["status"], "done")
+
+    def _eerst_dicht(self):
+        """Een inbox die pas antwoordt nadat Zotero is gestart."""
+        def inbox():
+            if not self.starts:
+                raise RuntimeError("geen Zotero")
+            return self.inbox
+        return inbox
+
+    def test_verzoek_start_zotero_als_het_dicht_is(self):
+        self.zotero_start_lukt = True
+        v = self.verwerker()
+        v.haal_inbox = self._eerst_dicht()
+        v.verwerk([("nogo", "AAAAAAAA")])
+        self.assertEqual(len(self.starts), 1)
+        self.assertEqual(self.scripts(), ["zotero-remove-from-inbox.py"])
+
+    def test_lege_wachtrij_start_zotero_niet(self):
+        self.zotero_start_lukt = True
+        v = self.verwerker()
+        v.haal_inbox = self._eerst_dicht()
+        self.assertFalse(v.schrijf_itemlijst())
+        self.assertEqual(self.starts, [])
+        self.assertTrue(v.schrijf_itemlijst(starten=True))
 
     def test_zotero_onbereikbaar_geeft_zichtbare_fout(self):
         def kapot():

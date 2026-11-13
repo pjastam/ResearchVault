@@ -201,6 +201,33 @@ def haal_inbox() -> dict[str, dict]:
     return {it["key"]: it for it in json.loads(r.stdout or "[]")}
 
 
+def _zotero_antwoordt() -> bool:
+    try:
+        urllib.request.urlopen("http://localhost:23119/api/users/0/collections?limit=1",
+                               timeout=3).close()
+        return True
+    except Exception:
+        return False
+
+
+def _start_zotero() -> bool:
+    """Start Zotero (op de achtergrond) en wacht tot de lokale API antwoordt, hooguit 60 s.
+
+    Alleen aangeroepen als er een geldig verzoek ligt: de pagina moet ook werken als Zotero
+    dicht staat, bijvoorbeeld vanaf de iPad.
+    """
+    if _zotero_antwoordt():
+        return True
+    _log("Zotero niet actief — wordt gestart")
+    subprocess.Popen(["/usr/bin/open", "-ga", "Zotero"])
+    einde = time.monotonic() + 60
+    while time.monotonic() < einde:
+        time.sleep(2)
+        if _zotero_antwoordt():
+            return True
+    return False
+
+
 def _schrijf_atomair(pad: Path, data) -> None:
     pad.parent.mkdir(parents=True, exist_ok=True)
     tmp = pad.with_name(pad.name + ".tmp")
@@ -236,12 +263,15 @@ def _push(titel: str, bericht: str) -> None:
 class Verwerker:
     """Voert verzoeken uit en houdt de jobstatus bij.
 
-    `draai`, `inbox`, `ingest` en `push` zijn injecteerbaar, zodat de tests zonder Zotero draaien.
+    `draai`, `inbox`, `ingest`, `push` en `start_zotero` zijn injecteerbaar, zodat de tests
+    zonder Zotero draaien.
     """
 
     def __init__(self, droog=False, draai=_draai, inbox=haal_inbox, ingest=None, push=_push,
+                 start_zotero=_start_zotero,
                  jobs_pad=None, items_pad=None, removals_pad=None, held_pad=None):
         self.droog, self.draai, self.haal_inbox, self.push = droog, draai, inbox, push
+        self.start_zotero = start_zotero
         self.ingest = ingest or self._ingest
         self.jobs_pad     = jobs_pad or JOBS
         self.items_pad    = items_pad or ITEMS
@@ -264,6 +294,15 @@ class Verwerker:
         self.staat["jobs"][job_key] = {"status": status, "path": None, "error": None,
                                        "updated": _nu(), **velden}
         _schrijf_atomair(self.jobs_pad, self.staat)
+
+    def _inbox(self, starten: bool) -> dict[str, dict]:
+        """De `_inbox`; start Zotero als dat mag en het niet antwoordt."""
+        try:
+            return self.haal_inbox()
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            if not (starten and self.start_zotero()):
+                raise
+            return self.haal_inbox()
 
     # -- handelingen ------------------------------------------------------------
 
@@ -391,7 +430,7 @@ class Verwerker:
         if not acties:
             return telling
         try:
-            inbox = self.haal_inbox()
+            inbox = self._inbox(starten=True)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
             _log(f"Zotero niet bereikbaar: {exc}")
             for op, key in acties:
@@ -428,10 +467,14 @@ class Verwerker:
     def _job_key(op: str, key: str) -> str:
         return {"go": key, "summarize": f"sum_{key}", "nogo": f"nogo_{key}"}[op]
 
-    def schrijf_itemlijst(self) -> bool:
-        """Schrijft `inbox-items.json`. Bij een storing blijft de vorige lijst staan."""
+    def schrijf_itemlijst(self, starten: bool = False) -> bool:
+        """Schrijft `inbox-items.json`. Bij een storing blijft de vorige lijst staan.
+
+        `starten`: Zotero mag gestart worden. Alleen waar als er een verzoek lag; de naveegregel
+        in de batch opent Zotero niet voor een lege wachtrij.
+        """
         try:
-            items = list(self.haal_inbox().values())
+            items = list(self._inbox(starten).values())
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
             _log(f"itemlijst niet ververst: {exc}")
             return False
@@ -503,21 +546,23 @@ def main() -> int:
         v = Verwerker(droog=args.droog)
         if args.vrijgeven or args.weggooien:
             n = v.geef_vrij(uitvoeren=args.vrijgeven)
-            v.schrijf_itemlijst()
+            v.schrijf_itemlijst(starten=args.vrijgeven)
             print(json.dumps({"status": "ok", "vrijgegeven" if args.vrijgeven else "weggegooid": n}))
             return 0
 
         totaal = {"afgewezen": 0}
+        er_lag_iets = False
         # Tijdens een lange Go komen er regels bij; doorgaan tot de wachtrij leeg is.
         for _ in range(20):
             regels = leeg_wachtrij(QUEUE)
             if not regels:
                 break
             verzoeken, afgewezen = valideer(regels)
+            er_lag_iets = er_lag_iets or bool(verzoeken)
             totaal["afgewezen"] += afgewezen
             for naam, n in v.verwerk(verzoeken).items():
                 totaal[naam] = totaal.get(naam, 0) + n
-        lijst = v.schrijf_itemlijst()
+        lijst = v.schrijf_itemlijst(starten=er_lag_iets)
         print(json.dumps({"status": "ok", "itemlijst": lijst, **totaal}))
         return 0
     finally:
