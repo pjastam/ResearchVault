@@ -8,23 +8,84 @@ Gedeeld door feedreader-score.py, feedreader-learn.py en index-score.py.
 import os
 import shutil
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 
 from feedreader_core import WEIGHT_DEFAULT, WEIGHT_ANNOTATIONS
 
 
+KOPIE_POGINGEN = 3
+
+
+def _handtekening(pad: Path):
+    """Grootte en mtime, of None als het bestand ontbreekt."""
+    try:
+        st = pad.stat()
+    except FileNotFoundError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _ruim_op(doel: Path) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(doel) + suffix).unlink(missing_ok=True)
+
+
+def _kopieer_en_toets(bron: Path, doel: Path) -> bool:
+    """Kopieert `bron` (+ zijn WAL) naar `doel` en vouwt de WAL in tot één bestand.
+
+    False als de bron tijdens het kopiëren veranderde of de kopie `quick_check` niet haalt.
+    De `-shm` gaat niet mee: de eerste verbinding bouwt die index zelf opnieuw op uit de WAL.
+    """
+    wal = Path(str(bron) + "-wal")
+    voor = (_handtekening(bron), _handtekening(wal))
+    _ruim_op(doel)
+    shutil.copy2(bron, doel)
+    if voor[1] and voor[1][0] > 0:
+        shutil.copy2(wal, str(doel) + "-wal")
+    if (_handtekening(bron), _handtekening(wal)) != voor:
+        return False
+    try:
+        conn = sqlite3.connect(doel)
+        try:
+            if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                return False
+            # WAL → hoofdbestand, zodat aanroepers één bestand lezen en opruimen.
+            conn.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError:
+        return False
+    return True
+
+
 def make_sqlite_copy(source: Path) -> Path:
     """
-    Maakt een tijdelijke kopie van de Zotero SQLite database.
-    Zotero vergrendelt het origineel tijdens gebruik; een kopie voorkomt conflicten.
+    Maakt een tijdelijke, op zichzelf staande kopie van de Zotero SQLite database.
+
+    Zotero 10 schrijft in WAL-modus: recente wijzigingen staan in `zotero.sqlite-wal`, en een
+    kopie van alleen het hoofdbestand is dan verouderd of inconsistent (ADR-A7). Daarom gaan
+    hoofdbestand en WAL samen mee, met een `quick_check` en hooguit KOPIE_POGINGEN pogingen.
+    Lukt dat niet, dan geldt Zotero's eigen dagelijkse `zotero.sqlite.bak`.
     """
-    # De batch zet ZOTERO_DB_PATH op één momentopname per run (ADR-A7); zonder variabele geldt `source`.
+    # ZOTERO_DB_PATH wijst naar een andere bron (ADR-A7); zonder variabele geldt `source`.
     source = Path(os.environ.get("ZOTERO_DB_PATH") or source)
     tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
     tmp.close()
-    shutil.copy2(source, tmp.name)
-    return Path(tmp.name)
+    doel = Path(tmp.name)
+
+    for _ in range(KOPIE_POGINGEN):
+        if _kopieer_en_toets(source, doel):
+            return doel
+
+    bak = Path(str(source) + ".bak")
+    print(f"WAARSCHUWING: geen consistente kopie van {source.name} na {KOPIE_POGINGEN} pogingen"
+          f" — terugval op {bak.name}", file=sys.stderr)
+    if bak.exists() and _kopieer_en_toets(bak, doel):
+        return doel
+    _ruim_op(doel)
+    raise RuntimeError(f"geen leesbare kopie van {source} en ook niet van {bak}")
 
 
 def get_library_keys_with_weights(

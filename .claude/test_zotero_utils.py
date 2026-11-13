@@ -126,13 +126,17 @@ class TestGewichten(unittest.TestCase):
         self.assertIn("LOSSEANN", v.gewichten())
 
 
-class TestMomentopname(unittest.TestCase):
-    """ZOTERO_DB_PATH (gezet door de batch, ADR-A7) wint van het meegegeven pad."""
+def _maak_db(pad: Path, *waarden: str) -> None:
+    conn = sqlite3.connect(pad)
+    conn.execute("CREATE TABLE t (v TEXT)")
+    conn.executemany("INSERT INTO t VALUES (?)", [(w,) for w in waarden])
+    conn.commit()
+    conn.close()
 
+
+class KopieTest(unittest.TestCase):
     def setUp(self):
         self.map = Path(tempfile.mkdtemp())
-        (self.map / "live.sqlite").write_bytes(b"live")
-        (self.map / "snap.sqlite").write_bytes(b"snap")
         self.oud = os.environ.pop("ZOTERO_DB_PATH", None)
 
     def tearDown(self):
@@ -140,21 +144,81 @@ class TestMomentopname(unittest.TestCase):
         if self.oud is not None:
             os.environ["ZOTERO_DB_PATH"] = self.oud
 
-    def _kopie(self):
-        kopie = make_sqlite_copy(self.map / "live.sqlite")
-        self.addCleanup(kopie.unlink)
-        return kopie.read_bytes()
+    def _inhoud(self, bron: str = "live.sqlite") -> list[str]:
+        kopie = make_sqlite_copy(self.map / bron)
+        self.addCleanup(kopie.unlink, missing_ok=True)
+        self.kopie = kopie
+        conn = sqlite3.connect(kopie)
+        try:
+            return [r[0] for r in conn.execute("SELECT v FROM t ORDER BY rowid")]
+        finally:
+            conn.close()
+
+
+class TestMomentopname(KopieTest):
+    """ZOTERO_DB_PATH (ADR-A7) wint van het meegegeven pad."""
+
+    def setUp(self):
+        super().setUp()
+        _maak_db(self.map / "live.sqlite", "live")
+        _maak_db(self.map / "snap.sqlite", "snap")
 
     def test_zonder_variabele_geldt_het_argument(self):
-        self.assertEqual(self._kopie(), b"live")
+        self.assertEqual(self._inhoud(), ["live"])
 
     def test_lege_variabele_geldt_het_argument(self):
         os.environ["ZOTERO_DB_PATH"] = ""
-        self.assertEqual(self._kopie(), b"live")
+        self.assertEqual(self._inhoud(), ["live"])
 
     def test_variabele_wint(self):
         os.environ["ZOTERO_DB_PATH"] = str(self.map / "snap.sqlite")
-        self.assertEqual(self._kopie(), b"snap")
+        self.assertEqual(self._inhoud(), ["snap"])
+
+
+class TestWalKopie(KopieTest):
+    """Zotero 10 schrijft in WAL: wat nog niet is weggeschreven, moet in de kopie zitten."""
+
+    def _open_wal_db(self) -> sqlite3.Connection:
+        """Een bron met een open schrijver, zoals een draaiende Zotero: 'oud' staat in het
+        hoofdbestand, 'nieuw' alleen in de WAL."""
+        conn = sqlite3.connect(self.map / "live.sqlite")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+        conn.execute("CREATE TABLE t (v TEXT)")
+        conn.execute("INSERT INTO t VALUES ('oud')")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.execute("INSERT INTO t VALUES ('nieuw')")
+        conn.commit()
+        self.addCleanup(conn.close)
+        return conn
+
+    def test_wal_inhoud_zit_in_de_kopie(self):
+        self._open_wal_db()
+        self.assertGreater((self.map / "live.sqlite-wal").stat().st_size, 0)
+        self.assertEqual(self._inhoud(), ["oud", "nieuw"])
+
+    def test_kopie_is_een_enkel_bestand(self):
+        self._open_wal_db()
+        self._inhoud()
+        self.assertFalse(Path(str(self.kopie) + "-wal").exists())
+        self.assertFalse(Path(str(self.kopie) + "-shm").exists())
+
+    def test_bron_blijft_onaangeroerd(self):
+        self._open_wal_db()
+        voor = (self.map / "live.sqlite-wal").stat().st_size
+        self._inhoud()
+        self.assertEqual((self.map / "live.sqlite-wal").stat().st_size, voor)
+
+    def test_kapotte_bron_valt_terug_op_bak(self):
+        (self.map / "live.sqlite").write_bytes(b"geen sqlite" * 500)
+        _maak_db(self.map / "live.sqlite.bak", "uit de bak")
+        self.assertEqual(self._inhoud(), ["uit de bak"])
+
+    def test_kapotte_bron_zonder_bak_faalt_luid(self):
+        (self.map / "live.sqlite").write_bytes(b"geen sqlite" * 500)
+        with self.assertRaises((RuntimeError, FileNotFoundError)):
+            make_sqlite_copy(self.map / "live.sqlite")
 
 
 if __name__ == "__main__":
