@@ -35,6 +35,7 @@ SERVE_DIR  = Path.home() / ".local" / "share" / "feedreader-serve"
 SCRIPT_DIR = Path(__file__).parent
 SKIP_QUEUE = SCRIPT_DIR / "skip_queue.jsonl"
 PORT       = int(os.environ.get("FEEDREADER_PORT", "8765"))   # override voor test-instance
+BIND       = os.environ.get("FEEDREADER_BIND", "")           # leeg = alle interfaces; testinstantie: 127.0.0.1
 
 # Zotero keys zijn altijd 8 hoofdletters/cijfers
 _KEY_RE = re.compile(r'^[A-Z0-9]{8}$')
@@ -467,7 +468,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     SERVE_DIR.mkdir(parents=True, exist_ok=True)
     INBOX_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"feedreader-server: luistert op http://localhost:{PORT}")
+    print(f"feedreader-server: luistert op http://{BIND or '*'}:{PORT}")
     print(f"Skip-queue: {SKIP_QUEUE}")
-    with http.server.ThreadingHTTPServer(("", PORT), FeedreaderHandler) as httpd:
+    with http.server.ThreadingHTTPServer((BIND, PORT), FeedreaderHandler) as httpd:
         httpd.serve_forever()

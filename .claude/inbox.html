@@ -274,7 +274,10 @@ let current = 0;    // index in items
 let skipped = new Set();
 let decided = new Set();  // keys waarvoor Go of No-go is gegeven
 
-const BASE = `http://${location.hostname}:8765`;
+// Het adres waarvan de pagina zelf geladen is, zodat een testinstantie op een andere poort
+// niet met de echte server praat. Over https (de publieke Funnel) blijft het oude, vaste
+// adres staan: daar werkt de pagina bewust niet.
+const BASE = location.protocol === "http:" ? location.origin : `http://${location.hostname}:8765`;
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
