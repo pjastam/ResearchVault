@@ -226,6 +226,30 @@ class TestWachtrij(unittest.TestCase):
         self.assertEqual(srv.lees_jobs(jobs)["paused"], {"reden": "rem"})
 
 
+class TestInboxAlleenTailnet(unittest.TestCase):
+    """De Funnel komt altijd van loopback binnen; daar horen de inbox-routes niet te werken."""
+
+    def test_loopback_wordt_geweigerd(self):
+        for ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "127.0.0.53"):
+            self.assertFalse(srv.inbox_toegestaan(ip, via_loopback=False), ip)
+
+    def test_tailnet_en_lan_mogen(self):
+        for ip in ("100.111.48.86", "192.168.178.20", "fd7a:115c:a1e0::1", "fe80::1%en0"):
+            self.assertTrue(srv.inbox_toegestaan(ip, via_loopback=False), ip)
+
+    def test_onleesbaar_adres_wordt_geweigerd(self):
+        self.assertFalse(srv.inbox_toegestaan("geen-adres", via_loopback=False))
+
+    def test_testinstantie_mag_loopback(self):
+        self.assertTrue(srv.inbox_toegestaan("127.0.0.1", via_loopback=True))
+
+    def test_welke_paden_inbox_zijn(self):
+        for pad in ("/inbox", "/api/inbox/items", "/api/inbox/go", "/api/inbox"):
+            self.assertTrue(srv._is_inbox_pad(pad), pad)
+        for pad in ("/filtered-webpage.xml", "/action", "/article/abc", "/", "/inbox.html"):
+            self.assertFalse(srv._is_inbox_pad(pad), pad)
+
+
 class TestItemlijst(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

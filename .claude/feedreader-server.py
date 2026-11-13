@@ -21,6 +21,7 @@ Gebruik (via launchd):
 """
 
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -36,6 +37,8 @@ SCRIPT_DIR = Path(__file__).parent
 SKIP_QUEUE = SCRIPT_DIR / "skip_queue.jsonl"
 PORT       = int(os.environ.get("FEEDREADER_PORT", "8765"))   # override voor test-instance
 BIND       = os.environ.get("FEEDREADER_BIND", "")           # leeg = alle interfaces; testinstantie: 127.0.0.1
+# Alleen voor een testinstantie op 127.0.0.1: daar komt álle verkeer van loopback.
+INBOX_VIA_LOOPBACK = os.environ.get("FEEDREADER_INBOX_LOKAAL") == "1"
 
 # Zotero keys zijn altijd 8 hoofdletters/cijfers
 _KEY_RE = re.compile(r'^[A-Z0-9]{8}$')
@@ -95,6 +98,29 @@ def lees_score_snapshot(pad: Path | None = None):
         return {}, None, "onleesbaar"
 
     return scores, data.get("generated_at"), "ok"
+
+
+def inbox_toegestaan(client_ip: str, via_loopback: bool | None = None) -> bool:
+    """De inbox-routes zijn er voor het tailnet, niet voor de Funnel.
+
+    De Funnel stuurt alles door naar `localhost:8765`, dus publiek verkeer komt hier altijd van
+    loopback binnen; verkeer over het tailnet komt van een 100.x-adres (serverlog apr–nov 2026:
+    4.290 feed-verzoeken van loopback, de inbox-pagina vrijwel uitsluitend vanaf 100.x). De
+    feeds blijven voor iedereen: FreshRSS haalt ze via de Funnel op. Prijs: de inbox-pagina
+    werkt op de Mac zelf niet meer via `localhost`, wel via de tailnet-naam.
+    """
+    if INBOX_VIA_LOOPBACK if via_loopback is None else via_loopback:
+        return True
+    try:
+        ip = ipaddress.ip_address(client_ip.split("%")[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not ip.is_loopback
+
+
+def _is_inbox_pad(path: str) -> bool:
+    return path == "/inbox" or path.startswith("/api/inbox")
 
 
 def lees_itemlijst(pad: Path | None = None):
@@ -199,6 +225,10 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path   = parsed.path
 
+        if _is_inbox_pad(path) and not inbox_toegestaan(self.client_address[0]):
+            self.send_error(404)   # 404 en niet 403: niet verklappen dat de route bestaat
+            return
+
         if path == "/action":
             self._handle_action(parsed.query)
         elif path == "/inbox":
@@ -216,6 +246,9 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
+        if not inbox_toegestaan(self.client_address[0]):   # alle POST-routes zijn inbox-routes
+            self.send_error(404)
+            return
         # CSRF-bescherming: vereis application/json en blokkeer cross-origin verzoeken.
         # Origin mag ontbreken (programmatische aanroepen), maar als die er is moet hij
         # overeenkomen met de Host-header (same-server; werkt ook voor iPad via Tailscale IP).
