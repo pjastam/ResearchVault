@@ -3,7 +3,8 @@
 zotero_api.py — Unified Zotero API client with mode selection.
 
 Modus via omgevingsvariabele ZOTERO_ACCESS:
-  local  (default): localhost:23119 (vereist Zotero desktop, geen authenticatie nodig)
+  local  (default): localhost:23119 (vereist Zotero desktop; lezen zonder authenticatie,
+                    schrijven met de lokale sleutel van `zotero-mcp authorize-local`)
   auto:             start Zotero als het niet draait, dan local API; exit 1 na 30s time-out
   web:              api.zotero.org (headless-safe, vereist ZOTERO_API_KEY)
 
@@ -34,8 +35,25 @@ _UA         = "Mozilla/5.0 (Macintosh) zotero-api/1.0 (mailto:piet@pietstam.nl)"
 _LOCAL_BASE = "http://localhost:23119/api/users/0"
 _WEB_BASE   = f"https://api.zotero.org/users/{_LIBRARY_ID}"
 
+# Eén bron voor de lokale schrijfsleutel: `zotero-mcp authorize-local` zet hem hier, `--revoke` haalt hem weg
+_LOCAL_CONFIG = Path.home() / ".config" / "zotero-mcp" / "config.json"
+
 # Cache: voorkomen dat de beschikbaarheidscheck per aanroep herhaald wordt
 _LOCAL_READY = False
+
+
+def _local_write_headers() -> dict:
+    """Headers voor een lokale schrijfactie (Zotero 10): zonder server-ID 428, zonder sleutel 401."""
+    try:
+        la = json.loads(_LOCAL_CONFIG.read_text())["local_api"]
+        return {"Zotero-API-Key": la["key"], "Zotero-Server-ID": la["server_id"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        # Geen terugval op de web-API: een schrijfactie die stil naar de cloud uitwijkt is erger dan een stop
+        print(
+            f"FOUT: geen lokale schrijfsleutel in {_LOCAL_CONFIG} — draai `zotero-mcp authorize-local`.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def _check_local() -> bool:
@@ -93,7 +111,7 @@ def zotero_request(
                 sys.exit(1)
             _LOCAL_READY = True
         base_url = _LOCAL_BASE
-        headers  = {}
+        headers  = {} if method == "GET" else _local_write_headers()
 
     else:  # web
         if not _API_KEY:
