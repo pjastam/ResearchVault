@@ -242,6 +242,7 @@
   <div class="header-row">
     <h1>📥 Inbox beoordeling</h1>
     <span id="counter">—</span>
+    <button id="btn-refresh" onclick="ververs()" title="Haal de _inbox opnieuw op uit Zotero">↻</button>
   </div>
   <div id="search-wrap">
     <span id="search-icon">🔍</span>
@@ -273,7 +274,10 @@ let current = 0;    // index in items
 let skipped = new Set();
 let decided = new Set();  // keys waarvoor Go of No-go is gegeven
 
-const BASE = `http://${location.hostname}:8765`;
+// Het adres waarvan de pagina zelf geladen is, zodat een testinstantie op een andere poort
+// niet met de echte server praat. Over https (de publieke Funnel) blijft het oude, vaste
+// adres staan: daar werkt de pagina bewust niet.
+const BASE = location.protocol === "http:" ? location.origin : `http://${location.hostname}:8765`;
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
@@ -537,7 +541,7 @@ async function doNogo() {
     const data = await res.json();
     if (res.ok) {
       decided.add(item.key);
-      showToast("❌ No-go — verwijderd uit inbox");
+      showToast("❌ No-go — wordt uit de inbox gehaald");
       advance();
     } else {
       showToast("Fout: " + (data.error || "onbekend"), true);
@@ -683,14 +687,19 @@ function pollJobs() {
     try {
       const res  = await fetch(`${BASE}/api/inbox/jobs`);
       const data = await res.json();
-      renderStatusBar(data.counts || {}, data.jobs || {});
+      renderStatusBar(data.counts || {}, data.jobs || {}, data.paused);
     } catch (_) {}
   }, 5000);
 }
 
-function renderStatusBar(counts, jobs = {}) {
+function renderStatusBar(counts, jobs = {}, paused = null) {
   const bar = document.getElementById("statusbar");
   const parts = [];
+  // De No-go-rem van inbox-drain.py is aangeslagen. Vrijgeven kan bewust niet vanaf deze
+  // pagina: die loopt via de publieke server.
+  if (paused) parts.push(
+    `<span class="job-error">⏸ No-go's gepauzeerd (${esc(String(paused.vastgehouden ?? "?"))} vastgehouden) — `
+    + `${esc(paused.reden || "")}. Vrijgeven in de terminal: inbox-drain.py --vrijgeven</span>`);
   // session_hint uit wiki-backend.toml, doorgegeven door de dispatcher — vertelt wat
   // de gebruiker zelf moet doen. Zonder deze regel bereikt de hint hem nooit.
   const hint = Object.values(jobs).find(j => j.status === "unsupported" && j.hint)?.hint || "";
@@ -769,6 +778,27 @@ function toonScoreStatus(data) {
   el.textContent = zonder
     ? `Scores van ${tijd} · ${zonder} item(s) nog niet gescoord — die staan onderaan`
     : `Scores van ${tijd}`;
+  if (data.items_generated_at) {
+    el.textContent += ` · lijst van ` + new Date(data.items_generated_at)
+      .toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" });
+  }
+}
+
+// De itemlijst is een momentopname van inbox-drain.py. Verversen legt een verzoek in de
+// wachtrij; de verwerker schrijft de lijst binnen enkele seconden opnieuw.
+async function ververs() {
+  try {
+    const res = await fetch(`${BASE}/api/inbox/refresh`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: "{}",
+    });
+    if (!res.ok) { showToast("Verversen mislukt", true); return; }
+    showToast("↻ Lijst wordt ververst…");
+    setTimeout(() => location.reload(), 8000);
+  } catch (e) {
+    showToast("Verversen mislukt: " + e.message, true);
+  }
 }
 
 function showEmpty() {
