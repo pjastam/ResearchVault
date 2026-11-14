@@ -175,7 +175,7 @@ class TestNogoEnRem(MetMap):
     def test_nogo_verwijdert_en_logt(self):
         self.verwerker().verwerk([("nogo", "AAAAAAAA")])
         self.assertEqual(self.scripts(), ["zotero-remove-from-inbox.py"])
-        self.assertEqual(self.aanroepen[0][2], "web")
+        self.assertEqual(self.aanroepen[0][2], "auto")
         log = [json.loads(r) for r in (self.map / "removals.jsonl").read_text().splitlines()]
         self.assertEqual([(r["key"], r["op"]) for r in log], [("AAAAAAAA", "nogo")])
 
@@ -259,7 +259,7 @@ class TestGo(MetMap):
         self.inbox["BBBBBBBB"] = {**INBOX["BBBBBBBB"], "url": "https://youtu.be/abcdefghijk"}
         self.verwerker().verwerk([("go", "BBBBBBBB")])
         self.assertEqual(self.scripts()[:2], ["attach-transcript.py", "build-zotero-bundle.py"])
-        self.assertEqual(self.aanroepen[1][2], "web")
+        self.assertEqual([a[2] for a in self.aanroepen[:2]], ["auto", "auto"])
 
     def test_mislukt_transcript_stopt_de_go(self):
         self.inbox["BBBBBBBB"] = {**INBOX["BBBBBBBB"], "url": "https://youtu.be/abcdefghijk"}
