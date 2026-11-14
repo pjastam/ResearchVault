@@ -244,6 +244,12 @@ class TestGo(MetMap):
         self.assertEqual(self.aanroepen[0][2], "auto")
         self.assertEqual(self.jobs()["AAAAAAAA"]["status"], "done")
 
+    def test_zonder_titel_start_niets(self):
+        self.inbox["AAAAAAAA"] = {**INBOX["AAAAAAAA"], "title": "  "}
+        self.verwerker().verwerk([("go", "AAAAAAAA")])
+        self.assertEqual(self.aanroepen, [])
+        self.assertEqual(self.jobs()["AAAAAAAA"]["status"], "error")
+
     def test_av_zonder_url_start_niets(self):
         self.verwerker().verwerk([("go", "BBBBBBBB")])
         self.assertEqual(self.aanroepen, [])

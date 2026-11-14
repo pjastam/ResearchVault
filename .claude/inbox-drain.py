@@ -354,6 +354,10 @@ class Verwerker:
         de subprocessen kan brontekst dragen en gaat daarom naar het log, nooit in de jobstatus.
         """
         self._zet(key, "running")
+        # De server eiste een titel in het verzoek; die eis verhuisde mee naar waar de titel bekend is.
+        if not (meta.get("title") or "").strip():
+            return self._zet(key, "error",
+                             error="geen titel in Zotero — vul de titel aan en geef opnieuw Go")
         url = (meta.get("url") or "").strip()
         av = (meta.get("type") in ("videoRecording", "podcast")
               or _is_youtube(url) or _heeft_gecachete_audio(url))
