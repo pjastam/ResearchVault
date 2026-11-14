@@ -179,7 +179,7 @@ def _samenvat_type(zotero_type: str) -> str:
 # ── Zotero en subprocessen ────────────────────────────────────────────────────
 
 def _zotero_env(mode: str) -> dict:
-    """De lokale API (:23119) is read-only → schrijven via `web`, lezen via `auto`."""
+    """Lezen en schrijven lopen via de lokale API (`auto`); `web` blijft als uitwijk mogelijk."""
     env = {k: v for k, v in os.environ.items() if k != "ZOTERO_LOCAL"}
     env["ZOTERO_ACCESS"] = mode
     if mode in ("auto", "local"):
@@ -314,7 +314,7 @@ class Verwerker:
     def _verwijder(self, key: str, op: str) -> str | None:
         """Haalt een item uit `_inbox`. Geeft een foutmelding terug, of None bij succes."""
         try:
-            rm = self.draai("zotero-remove-from-inbox.py", "--", key, mode="web", timeout=30)
+            rm = self.draai("zotero-remove-from-inbox.py", "--", key, mode="auto", timeout=30)
         except subprocess.TimeoutExpired:
             return "timeout bij verwijderen"
         if rm.returncode != 0:
@@ -366,16 +366,15 @@ class Verwerker:
         try:
             if av:
                 tr = self.draai("attach-transcript.py", "--item-key", key, "--url", url,
-                                mode="web", timeout=1800)
+                                mode="auto", timeout=1800)
                 tr_data = json.loads(tr.stdout.strip() or "{}")
                 if tr.returncode != 0 or tr_data.get("status") != "ok":
                     _log(f"attach-transcript faalde voor {key} (exit {tr.returncode})\n"
                          f"stderr:\n{tr.stderr}")
                     return self._zet(key, "error", error=f"attach-transcript faalde "
                                      f"(exit {tr.returncode}); zie het log van inbox-drain")
-            # AV: bouwen via web, zodat de zojuist aangemaakte transcript-bijlage zichtbaar is.
-            r = self.draai("build-zotero-bundle.py", "--item-key", key,
-                           mode="web" if av else "auto", timeout=300)
+            # AV: bouwen langs dezelfde weg als het aanhaken, zodat de nieuwe transcript-bijlage zichtbaar is.
+            r = self.draai("build-zotero-bundle.py", "--item-key", key, mode="auto", timeout=300)
             data = json.loads(r.stdout.strip() or "{}")
         except subprocess.TimeoutExpired as exc:
             return self._zet(key, "error", error=f"timeout na {int(exc.timeout)}s")
