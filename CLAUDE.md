@@ -175,7 +175,7 @@ Tests: `test_feedreader_server.py::TestScoreSnapshot` (6 stuks, kale stdlib).
   ```bash
   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
   ```
-- `.claude/zotero_utils.py` — gedeelde SQLite-hulpfuncties voor feedreader-score.py, feedreader-learn.py en index-score.py; leest items en gewichten direct uit de Zotero-database (geen API-aanroepen).
+- `.claude/zotero_utils.py` — gedeelde SQLite-hulpfuncties voor feedreader-score.py, feedreader-learn.py en index-score.py; leest items en gewichten direct uit de Zotero-database (geen API-aanroepen). `make_sqlite_copy` is sinds 14 nov 2026 WAL-bewust (Zotero 10): kopieert hoofdbestand + `-wal`, toetst met `PRAGMA quick_check`, hooguit drie pogingen, daarna terugval op `zotero.sqlite.bak` met een waarschuwing op stderr.
 
   **`WEIGHT_DEFAULT` en `WEIGHT_ANNOTATIONS` zijn een paar absolute gewichten, geen basis plus opslag**
   (besluit 23 aug 2026). Een geannoteerd item weegt dus 3, niet 4. Tot die datum deed
@@ -209,7 +209,7 @@ Tests: `test_feedreader_server.py::TestScoreSnapshot` (6 stuks, kale stdlib).
   geen meetbare schade, maar het is wél een **tweede gelijktijdige verandering** naast de
   modelwissel. Wie de uitkomst van fase 4 (`THRESHOLD_STAR`) duidt, heeft daarmee twee
   oorzaken in plaats van één.
-  Tests: `test_zotero_utils.py` (7 stuks, kale stdlib — `numpy` wordt gestubd omdat
+  Tests: `test_zotero_utils.py` (15 stuks sinds 14 nov 2026, kale stdlib — `numpy` wordt gestubd omdat
   `feedreader_core` het op modulehoogte importeert maar alleen binnen functies gebruikt).
   **Die stub werkt alleen doordat `feedreader_core` sinds 28 aug 2026 `from __future__ import
   annotations` draagt.** Zonder die regel evalueert Python ≤3.13 de annotatie `np.ndarray` bij
