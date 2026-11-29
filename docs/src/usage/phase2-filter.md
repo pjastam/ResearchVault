@@ -27,7 +27,7 @@ or via the workflow menu:
 Optionally, run `index-score.py` first to pre-rank items:
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 ```
 
 This scores each `_inbox` item by semantic similarity to your existing Zotero library (0–100) and prints a sorted list. Both sides come from ChromaDB, so it works with whichever embedding model `zotero-mcp` is configured with. Claude Code uses these scores during the review session.
@@ -68,7 +68,7 @@ The treatment depends on the item's Zotero tag and its relevance score.
 **The `📖` tag** is set in Phase 1 when you need more information before deciding. In Phase 2, `summarize_item.py` generates a compact summary (Introduction · Key findings · Relevance) locally via the fallback model `qwen3.5:9b` and writes it to `inbox/_summary_ITEMKEY.md`. Claude Code shows you the path; you read the file and give your decision. No summary text reaches the Anthropic API.
 
 ### Score-based treatment (for untagged items)
-<!--verify: describes=.claude/index-score.py bevestigd-->
+<!--verify: describes=bin/index-score.py bevestigd-->
 
 | Score | Treatment |
 |---|---|

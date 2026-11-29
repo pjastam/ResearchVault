@@ -61,7 +61,10 @@ ResearchVault/
 ├── inbox/            # Raw / temporary input awaiting processing
 ├── wiki.toml         # olw configuration (model, context window, review gate)
 ├── CLAUDE.md         # Workflow instructions for Claude Code
-└── .claude/
+├── tests/            # Unit tests (run: PYTHONPATH=bin python3 -m unittest discover -s tests)
+├── compartimenten/   # Scripts for confidential compartments; not part of the core
+├── .claude/          # Local data (score log, queues, caches) and optional Claude Code skills
+└── bin/
     ├── build-zotero-bundle.py # Go → canonical bundle in raw/ (input for olw)
     ├── promote-to-raw.py      # Promote a mature personal note → raw/notes/
     ├── index-score.py         # Relevance scoring for _inbox items (phase 2)
@@ -103,7 +106,7 @@ ResearchVault/
    or just type: `start research workflow`
 4. Optionally, run `index-score.py` first to prioritize your review:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
    ```
    This ranks all `_inbox` items by semantic similarity to your existing library (using the ChromaDB embeddings from zotero-mcp), so you know which items to focus on.
 5. Claude Code retrieves all items from your Zotero `_inbox` and presents each one with a short preview and relevance assessment — the preview is generated locally. You respond **Go** or **No-go** per item.

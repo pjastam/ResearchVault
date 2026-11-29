@@ -54,7 +54,7 @@ The feedreader learns from your behaviour. Two types of signal matter:
 `feedreader-learn.py` runs as the last step of the morning batch (triggered by your login) and again at 09:00, 12:00, 15:00, 18:00 and 21:00, and tracks signal quality. Run it manually for a progress report:
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 ```
 
 It prints an evidence table for **`THRESHOLD_STAR`** — the only threshold in the pipeline with consequences, since it decides what gets auto-starred. `THRESHOLD_GREEN` and `THRESHOLD_YELLOW` only colour the 🟢/🟡/🔴 label; nothing is filtered out (the sole limit is `MAX_FEED_ITEMS`, a count).

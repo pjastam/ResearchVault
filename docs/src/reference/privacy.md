@@ -31,7 +31,7 @@ On Go, a canonical bundle is built from the Zotero item; source content is writt
 
 ```bash
 # Build the canonical bundle — only JSON status returned, no source content
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py \
   --item-key ITEMKEY
 # → {"status": "ok", "path": "raw/smith2024keyword__ITEMKEY.md"}
 ```
@@ -87,4 +87,4 @@ The second route exists because Claude Code can read a source itself rather than
 - `force_args` assumes the backend lets command-line flags win over its own configuration files. True for olw; worth smoke-testing for any new backend.
 - Cloud sync typically does not preserve unix permission bits, so a restored `.confidential` may no longer be mode 600. The guardrail checks presence, not permissions, so this weakens defence in depth without breaking the guarantee.
 
-Run `python3 .claude/migrate-wiki-backend.py <vault> --verify` to check that config, marker, and permissions still line up.
+Run `python3 bin/migrate-wiki-backend.py <vault> --verify` to check that config, marker, and permissions still line up.

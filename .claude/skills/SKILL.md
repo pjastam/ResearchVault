@@ -15,7 +15,7 @@ Deze skill maakt Claude Code tot een actieve, vragenderwijs werkende research-as
 
 In plaats van af te wachten wat de gebruiker precies vraagt, stelt Claude Code gerichte vragen om de onderliggende onderzoeksbehoefte te begrijpen. Claude Code leidt de gebruiker door de workflow: van vaag zoekidee naar canonieke bronbundles (`raw/`) en de daaruit gecompileerde wiki-pagina's en syntheses (`wiki/`), of naar transcriptverwerking.
 
-> **Architectuur-kern:** ResearchVault levert canonieke bundles in `raw/`. Wat daarna gebeurt is een **vervangbare wiki-backend**, geconfigureerd in `wiki-backend.toml` per vault en aangestuurd via `.claude/wiki_backend.py`. De backend *compileert bestaande kennis* — hij genereert geen nieuwe. Welke backend draait en of hij lokaal is, staat in de config; ga er nooit vanuit dat het olw is. Claude Code is de **orkestrator** (fasebewaking, intake, de review-gate coördineren) — niet de generatiemotor. Draai backend-uitvoer altijd naar een log en lees alleen de statusdict, nooit draft- of conceptinhoud.
+> **Architectuur-kern:** ResearchVault levert canonieke bundles in `raw/`. Wat daarna gebeurt is een **vervangbare wiki-backend**, geconfigureerd in `wiki-backend.toml` per vault en aangestuurd via `bin/wiki_backend.py`. De backend *compileert bestaande kennis* — hij genereert geen nieuwe. Welke backend draait en of hij lokaal is, staat in de config; ga er nooit vanuit dat het olw is. Claude Code is de **orkestrator** (fasebewaking, intake, de review-gate coördineren) — niet de generatiemotor. Draai backend-uitvoer altijd naar een log en lees alleen de statusdict, nooit draft- of conceptinhoud.
 
 ---
 
@@ -65,7 +65,7 @@ Gebruik deze context om de zoekopdracht en de uitvoer beter af te stemmen. Stel 
 De structuur, cross-links en syntheses van de wiki zijn **het domein van de backend** (aangestuurd via zijn eigen config, voor olw `wiki.toml`, aangelegd tijdens de compile-stap). Claude Code schrijft geen wiki-pagina's met de hand. Na elke sessie:
 
 - Zorg dat goedgekeurde bronnen daadwerkelijk ge-ingest en gecompileerd zijn (voor olw toont `olw status` wat nog "pending" staat)
-- Stel voor om `python3 .claude/wiki_backend.py compile vault` te draaien als er nieuwe bronnen zijn ingest maar nog geen drafts gemaakt; herinner aan de reviewgate van de backend voor openstaande drafts
+- Stel voor om `python3 bin/wiki_backend.py compile vault` te draaien als er nieuwe bronnen zijn ingest maar nog geen drafts gemaakt; herinner aan de reviewgate van de backend voor openstaande drafts
 - `olw lint` / `olw maintain` bewaken de wiki-gezondheid (orphans, broken links, stubs) — stel voor die te draaien als de wiki gegroeid is
 - Vraag of `.cache/` opgeruimd moet worden (verwerkte transcripten/samenvattingen verwijderen)
 - Herinner aan database-update als er nieuwe papers zijn toegevoegd en de laatste update meer dan een week geleden was: "Je hebt recent nieuwe papers toegevoegd. Zal ik de Zotero-zoekdatabase bijwerken zodat semantisch zoeken ze ook vindt? (`update-zotero`)"
@@ -161,8 +161,8 @@ De feedreader draait automatisch via launchd (login-getriggerde ochtendbatch + d
 
 **Handmatig uitvoeren:**
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-score.py
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-score.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 ```
 
 **Actieknop:** elk item in de Atom-feed heeft één 👎-knop, die een expliciet afwijzingssignaal geeft. De ✅- en 📖-knoppen zijn op 29 apr 2026 verwijderd; toevoegen aan Zotero loopt sindsdien via de share sheet. De knop werkt via de image-trick (GET `/action?type=skip`) in de `<content>` van elk Atom-entry.
@@ -199,7 +199,7 @@ Roep de subagent aan met het juiste type. De samenvatting wordt naar `.cache/_su
 
 Paper met abstract (geen modelaanroep):
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/summarize_item.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/summarize_item.py \
   --item-key ITEMKEY --type paper \
   --title "Titel" --authors "Achternaam, V." --year 2024 \
   --abstract "Abstract-tekst..."
@@ -207,21 +207,21 @@ Paper met abstract (geen modelaanroep):
 
 Paper zonder abstract:
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/summarize_item.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/summarize_item.py \
   --item-key ITEMKEY --type paper \
   --title "Titel" --authors "Achternaam, V." --year 2024
 ```
 
 YouTube (video_id = laatste deel van de YouTube-URL, bijv. `dQw4w9WgXcQ`):
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/summarize_item.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/summarize_item.py \
   --item-key ITEMKEY --type youtube \
   --title "Videotitel" --cache-id VIDEO_ID
 ```
 
 Podcast (episode_id = `podcast_` + MD5-hash van aflevering-URL, zonder prefix):
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/summarize_item.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/summarize_item.py \
   --item-key ITEMKEY --type podcast \
   --title "Afleveringstitel" --cache-id EPISODE_ID
 ```
@@ -234,7 +234,7 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
 
 1. Draai `index-score.py` om de relevantiescore per inbox-item te berekenen:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
    ```
 2. Haal via Zotero MCP alle items op uit de `_inbox` collectie
 3. Toon een genummerde lijst gesorteerd op score: score-label, score, auteur, jaar, titel, tag(s)
@@ -244,16 +244,16 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
    - Overige items: genereer indien nodig samenvatting via `summarize_item.py`; vraag Go/No-go
 6. **Go-items:** bouw de canonieke bundle en laat de backend hem ingesten (geen bron-inhoud bereikt Claude Code):
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py --item-key ITEMKEY
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py --item-key ITEMKEY
    # → {"status": "ok", "path": "vault/raw/{citekey}__{itemKey}.md"}
-   python3 .claude/wiki_backend.py ingest vault --file vault/raw/{citekey}__{itemKey}.md
+   python3 bin/wiki_backend.py ingest vault --file vault/raw/{citekey}__{itemKey}.md
    ```
    > De feedreader-Go (`/api/inbox/go`) doet stap 6 (bundle bouwen + backend-ingest) al **automatisch** voor items die via de inbox-review pagina worden goedgekeurd. Bij handmatige verwerking draai je bovenstaande zelf.
    - Verwijder het item daarna uit `_inbox` (zie stap 7 van type 1) als dat nog niet gebeurd is.
 7. **No-go-items:** vraag altijd om bevestiging vóór verwijdering, verwijder daarna uit `_inbox`. Een no-go betekent altijd: geen bundle bouwen én verwijderen uit `_inbox` — er is geen tussenoptie.
 8. **Compile + review (gebatcht):** na een reeks Go's:
    ```bash
-   python3 .claude/wiki_backend.py compile vault   # drafts → draftsmap van de backend (uitvoer naar log; kan traag zijn)
+   python3 bin/wiki_backend.py compile vault   # drafts → draftsmap van de backend (uitvoer naar log; kan traag zijn)
    ```
    Daarna volgt de reviewstap van de geconfigureerde backend; die doet de gebruiker per draft in de eigen terminal (voor olw: `olw review --vault vault`).
 9. Sluit af met een overzicht: "X items ge-ingest, Y items verwijderd — N drafts wachten op `olw review`."
@@ -269,20 +269,20 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
 3. Toon lijst met titels — vraag welke verwerkt moeten worden
 4. Per paper: bouw de canonieke bundle (alleen de item-key nodig; de bundle haalt metadata, notities, annotaties en volledige tekst lokaal op):
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py --item-key ITEMKEY
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py --item-key ITEMKEY
    # → {"status": "ok", "path": "vault/raw/{citekey}__{itemKey}.md"}
    ```
    Geen bron-inhoud bereikt de Anthropic API — Claude Code ontvangt alleen het JSON-statusobject.
 5. Laat de backend de bundle ingesten en (gebatcht) compileren:
    ```bash
-   python3 .claude/wiki_backend.py ingest vault --file vault/raw/{citekey}__{itemKey}.md
-   python3 .claude/wiki_backend.py compile vault   # drafts → draftsmap van de backend (uitvoer naar log)
+   python3 bin/wiki_backend.py ingest vault --file vault/raw/{citekey}__{itemKey}.md
+   python3 bin/wiki_backend.py compile vault   # drafts → draftsmap van de backend (uitvoer naar log)
    ```
 6. **Human review-gate:** de gebruiker beoordeelt de drafts van de geconfigureerde backend in de eigen terminal (voor olw: `olw review --vault vault` — approve → `wiki/`; reject → draft weg + feedback voor de leerloop).
    Claude Code leest geen draftinhoud — het coördineert alleen.
 7. Verwijder het item uit de Zotero `_inbox` collectie:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
    ```
 8. Vraag: "Nog een paper, of wil je nu iets anders?"
 
@@ -308,19 +308,19 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
 2. **Als beoordeling gewenst:** haal metadata op (titel, kanaal, duur, beschrijving) en geef een relevantie-advies; wacht op Go van de gebruiker
 3. **Bij Go:** zorg dat het transcript als `.txt`-bijlage in het Zotero-item staat via `attach-transcript.py` (gebruikt de feedreader-cache of `YouTubeTranscriptApi`; genereert lokaal een abstract):
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
      --item-key ITEMKEY --url "https://www.youtube.com/watch?v=..."
    ```
 4. Verwerk daarna als een gewone bron — het transcript komt mee in de bundle:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py --item-key ITEMKEY
-   python3 .claude/wiki_backend.py ingest vault --file vault/raw/{...}.md
-   python3 .claude/wiki_backend.py compile vault   # daarna de reviewstap van de backend
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py --item-key ITEMKEY
+   python3 bin/wiki_backend.py ingest vault --file vault/raw/{...}.md
+   python3 bin/wiki_backend.py compile vault   # daarna de reviewstap van de backend
    ```
    De backend genereert de wiki-pagina; timecodes/citaten worden niet als geverifieerde bron opgenomen. **Toon nooit de ruwe transcripttekst.**
 5. Verwijder het item uit de Zotero `_inbox`:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
    ```
 
 > **Fallback (losse stap):** ontbreekt de bijlage-route, dan kan het transcript via `fetch-fulltext.py ITEMKEY .cache/{video_id}.txt` naar `.cache/` en desgewenst lokaal verwerkt worden met `ollama-generate.py` (`--backend ollama|mlx`; voor maximale kwaliteit vraag je Claude Code er expliciet om — er is géén `--hd`-vlag op dit script) — nooit `cat`/`print` op de volledige inhoud.
@@ -336,19 +336,19 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
 2. **Als shownotities gewenst:** geef een samenvatting van 3 zinnen op basis van de show notes; wacht op Go. **Toon nooit de volledige tekst.**
 3. **Bij Go:** transcribeer en hang het transcript als bijlage aan het Zotero-item via `attach-transcript.py` (downloadt audio, detecteert de taal uit de show notes, transcribeert via `whisper-cli`, genereert een abstract, hangt de `.txt` aan het item):
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
      --item-key ITEMKEY --url "https://podcast-episode-pagina-url"
    ```
    Optioneel: `--language nl|en`, `--whisper-model base`, `--force` om te hertranscriberen.
 4. Verwerk daarna als een gewone bron (transcript komt mee in de bundle):
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py --item-key ITEMKEY
-   python3 .claude/wiki_backend.py ingest vault --file vault/raw/{...}.md
-   python3 .claude/wiki_backend.py compile vault   # daarna de reviewstap van de backend
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py --item-key ITEMKEY
+   python3 bin/wiki_backend.py ingest vault --file vault/raw/{...}.md
+   python3 bin/wiki_backend.py compile vault   # daarna de reviewstap van de backend
    ```
 5. Verwijder het item uit de Zotero `_inbox`:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
    ```
    Het tijdelijke audiobestand (`.cache/_audio_{ITEMKEY}.mp3`) wordt door `attach-transcript.py` automatisch opgeruimd.
 
@@ -362,7 +362,7 @@ Na ontvangst van `{"status": "ok", "path": ".cache/_summary_ITEMKEY.md"}`:
 2. **Via Zotero:** het item is al opgeslagen via de Zotero Connector of iOS-app; verwerk het naar de wiki zoals type 1 (build-zotero-bundle → backend-ingest → compile → review)
 3. **Eigen denkwerk / losse notitie:** schrijf de notitie in `authoring/notes/` (of geef `inbox [URL]` om de inhoud lokaal op te halen als Markdown in `.cache/`), en promoveer die daarna naar de bronlaag:
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/promote-to-raw.py --note <pad>
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/promote-to-raw.py --note <pad>
    # → schone snapshot naar vault/raw/notes/<slug>.md (source_type: personal) + backend-ingest
    ```
 4. Zotero-tags komen mee in de bundle-frontmatter; de backend (nu olw) beheert de wiki-pagina en cross-links.
@@ -376,7 +376,7 @@ Syntheses zijn **het domein van de backend**: de backend (nu olw) legt thematisc
 3. Toon een overzicht van gevonden materiaal — klopt dit? Ontbreken er bronnen die eerst ge-ingest moeten worden (zie type 1)?
 4. Draai de backend om (opnieuw) te compileren zodat de synthese en cross-links worden bijgewerkt (uitvoer naar een log):
    ```bash
-   python3 .claude/wiki_backend.py compile vault   # de backend legt cross-links + syntheses aan
+   python3 bin/wiki_backend.py compile vault   # de backend legt cross-links + syntheses aan
    ```
    Een gerichte hercompilatie van losse concepten is backend-eigen en loopt niet via de dispatcher; ondersteunt de backend het, dan draait de gebruiker dat commando zelf (voor olw: `olw compile --vault vault --concept "[naam]"`, herhaalbaar).
 5. **Human review-gate:** de gebruiker keurt de synthese-draft goed:
@@ -396,7 +396,7 @@ Navigatie, zoeken en link-management lopen via **hyalo** (geen LLM). De cross-li
    olw lint --vault vault           # orphans, broken links, stubs
    olw maintain --vault vault       # onderhoud op basis van de lint-bevindingen
    ```
-4. Stel voor om ontbrekende bronnen te ingesten of `python3 .claude/wiki_backend.py compile vault` te draaien als concepten stub blijven; de daadwerkelijke `[[links]]` legt de backend aan tijdens compile — niet met de hand.
+4. Stel voor om ontbrekende bronnen te ingesten of `python3 bin/wiki_backend.py compile vault` te draaien als concepten stub blijven; de daadwerkelijke `[[links]]` legt de backend aan tijdens compile — niet met de hand.
 
 ### Type 8: Inbox opruimen
 
@@ -437,7 +437,7 @@ Navigatie, zoeken en link-management lopen via **hyalo** (geen LLM). De cross-li
 | "rss [URL of item]" | Start type 5 voor het opgegeven item |
 | "synthese over [thema]" | Start type 6 (via de compile/review-stap van de backend) |
 | "wat staat er in de wiki" | Start type 7, geef overzicht via hyalo |
-| "compile" | Draai `python3 .claude/wiki_backend.py compile vault` (uitvoer naar log); daarna de reviewstap van de geconfigureerde backend |
+| "compile" | Draai `python3 bin/wiki_backend.py compile vault` (uitvoer naar log); daarna de reviewstap van de geconfigureerde backend |
 | "review drafts" | Herinner de gebruiker aan de `olw review --vault vault`-gate in de eigen terminal |
 | "ruim inbox op" | Start type 8 |
 | "update database" | Voer `zotero-mcp update-db --fulltext` uit |
@@ -445,4 +445,4 @@ Navigatie, zoeken en link-management lopen via **hyalo** (geen LLM). De cross-li
 
 ---
 
-*Skill versie 2.0 — juli 2026 — raw→olw-reconciliatie: `process_item.py`→`literature/` vervangen door `build-zotero-bundle.py`→`raw/`→olw ingest/compile/`olw review`→`wiki/`; model `mistral-small:22b` (olw), qwen alleen fallback; transcripten via `attach-transcript.py`→bundle; syntheses = olw's domein; flashcards/spaced-repetition verwijderd. (Historische notitie — sinds de wiki-backend-contract-wijziging is de backend geconfigureerd via `wiki-backend.toml`/`.claude/wiki_backend.py`; lees "olw" hierboven als de toenmalige/huidige keuze, niet als vaste component.)*
+*Skill versie 2.0 — juli 2026 — raw→olw-reconciliatie: `process_item.py`→`literature/` vervangen door `build-zotero-bundle.py`→`raw/`→olw ingest/compile/`olw review`→`wiki/`; model `mistral-small:22b` (olw), qwen alleen fallback; transcripten via `attach-transcript.py`→bundle; syntheses = olw's domein; flashcards/spaced-repetition verwijderd. (Historische notitie — sinds de wiki-backend-contract-wijziging is de backend geconfigureerd via `wiki-backend.toml`/`bin/wiki_backend.py`; lees "olw" hierboven als de toenmalige/huidige keuze, niet als vaste component.)*

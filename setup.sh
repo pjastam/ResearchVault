@@ -22,7 +22,7 @@ PY
 echo "Wiki backend: $BACKEND"
 
 if [ "$BACKEND" = "__unset__" ]; then
-  echo "  ⚠ vault/wiki-backend.toml missing — run: python3 .claude/migrate-wiki-backend.py vault --apply"
+  echo "  ⚠ vault/wiki-backend.toml missing — run: python3 bin/migrate-wiki-backend.py vault --apply"
 elif [ "$BACKEND" = "__unreadable__" ]; then
   # Config bestaat maar is onleesbaar (kapotte TOML, ontbrekende `backend`-sleutel).
   # Nooit stil doorlopen: zonder deze tak zou het script "✓ olw" tonen en de gebruiker

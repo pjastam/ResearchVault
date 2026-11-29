@@ -45,10 +45,10 @@ The feedreader is learning your preferences by observing which items you add to 
 `feedreader-learn.py` runs automatically at 06:15 every morning. Run it manually for a progress report:
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 ```
 
-Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in `.claude/feedreader-score.py`:
+Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in `bin/feedreader-score.py`:
 
 ```python
 THRESHOLD_GREEN  = ...   # from the recommendation

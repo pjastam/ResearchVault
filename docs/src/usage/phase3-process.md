@@ -32,7 +32,7 @@ YouTube items follow an **eager transcript pipeline**: when you mark a video ✅
 **If the transcript attachment is missing** (e.g. for manually added items), run it explicitly:
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://www.youtube.com/watch?v=..."
 ```
 
@@ -56,7 +56,7 @@ Claude Code calls `build-zotero-bundle.py`, which reads the transcript attachmen
 Podcast transcripts are created manually via `attach-transcript.py` — whisper.cpp requires audio download and transcription (minutes of processing), so it cannot run in the batch pipeline.
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://podcast-episode-page-url"
 ```
 

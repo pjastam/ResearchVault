@@ -73,7 +73,7 @@ ollama list
 
 ## 6d. How Ollama is used in the workflow
 
-mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from `wiki.toml` and calls Ollama during `olw compile` to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — `.claude/ollama-generate.py` — to call Ollama via its REST API rather than the CLI.
+mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from `wiki.toml` and calls Ollama during `olw compile` to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — `bin/ollama-generate.py` — to call Ollama via its REST API rather than the CLI.
 
 **Why a helper script instead of `ollama run`?**
 
@@ -82,7 +82,7 @@ The Ollama CLI (`ollama run mistral-small:22b < file.txt`) produces terminal out
 **Usage (fallback helper, outside the olw pipeline):**
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/source.txt \
   --output raw/notes/note.md \
   --prompt "Write a note in the same language as the source text..."
@@ -94,7 +94,7 @@ The script prints only status lines (`Input: ...`, `Model: ...`, `Written: ...`)
 
 ```bash
 echo "Test" > /tmp/test.txt
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input /tmp/test.txt \
   --output /tmp/test-out.txt \
   --prompt "Say only: works."

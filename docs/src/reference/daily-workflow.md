@@ -55,7 +55,7 @@ You do not need to know exactly what you are looking for — the skill is design
 4. Optionally, run `index-score.py` first to prioritize your review:
 
    ```bash
-   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+   ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
    ```
 
    This ranks all `_inbox` items by semantic similarity to your existing library (using the ChromaDB embeddings from zotero-mcp), so you know which items to focus on.
@@ -78,14 +78,14 @@ You do not need to know exactly what you are looking for — the skill is design
 
 ## Helper scripts
 
-The workflow uses three helper scripts in `.claude/`. They keep source content out of Claude Code's context and handle Zotero write operations.
+The workflow uses three helper scripts in `bin/`. They keep source content out of Claude Code's context and handle Zotero write operations.
 
 ### `fetch-fulltext.py` — retrieve and save attachment text
 
 Fetches the full text of a Zotero attachment and saves it to a local file. Only prints status; never prints content.
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/fetch-fulltext.py ITEMKEY inbox/bron.txt
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/fetch-fulltext.py ITEMKEY inbox/bron.txt
 # Output: Saved: inbox/bron.txt (12,345 chars, type: application/pdf)
 ```
 
@@ -102,7 +102,7 @@ Backend is selected via `--backend ollama|mlx` or the `LLM_BACKEND` env var in `
 By default the reasoning step is suppressed: `/no_think` is prepended to the instruction and `think: false` goes into the Ollama payload. Pass `--denk` to keep reasoning on. Note that `--no-think` is a no-op left over from an earlier version — it is a `store_true` flag whose default is already `True`, so it cannot switch anything off; `--denk` is the counterpart that actually does. Reasoning is markedly slower, so whether it is on belongs in any report that compares model output.
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/bron.txt \
   --output raw/notitie.md \
   --prompt "Summarise this source in Dutch..." \
@@ -115,6 +115,6 @@ By default the reasoning step is suppressed: `/no_think` is prepended to the ins
 Removes the item from the `_inbox` collection in Zotero. Uses the local Zotero API by default (requires Zotero desktop running); mode is controlled by `ZOTERO_ACCESS` (see `zotero_api.py`).
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
 # Output: Item ITEMKEY removed from _inbox.
 ```

@@ -53,7 +53,7 @@ Create the HTTP server daemon in `/Library/LaunchDaemons/`:
   <key>ProgramArguments</key>
   <array>
     <string>/Users/YOUR_USERNAME/.local/share/uv/tools/zotero-mcp-server/bin/python3</string>
-    <string>/Users/YOUR_USERNAME/path/to/ResearchVault/.claude/feedreader-server.py</string>
+    <string>/Users/YOUR_USERNAME/path/to/ResearchVault/bin/feedreader-server.py</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -142,7 +142,7 @@ With both settings active you can put the Mac mini to sleep at the end of the da
 **Run manually** (first time, or on demand):
 
 ```bash
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-score.py
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-score.py
 ```
 
 **Access the filtered feeds:**
