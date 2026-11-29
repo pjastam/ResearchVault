@@ -222,7 +222,7 @@ claude
 </li>
 <li>
 <p>Optionally, run <code>index-score.py</code> first to prioritize your review:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 </code></pre>
 <p>This ranks all <code>_inbox</code> items by semantic similarity to your existing library (using the ChromaDB embeddings from zotero-mcp), so you know which items to focus on.</p>
 </li>
@@ -245,10 +245,10 @@ claude
 </ol>
 <hr />
 <h2 id="helper-scripts"><a class="header" href="#helper-scripts">Helper scripts</a></h2>
-<p>The workflow uses three helper scripts in <code>.claude/</code>. They keep source content out of Claude Code's context and handle Zotero write operations.</p>
+<p>The workflow uses three helper scripts in <code>bin/</code>. They keep source content out of Claude Code's context and handle Zotero write operations.</p>
 <h3 id="fetch-fulltextpy--retrieve-and-save-attachment-text"><a class="header" href="#fetch-fulltextpy--retrieve-and-save-attachment-text"><code>fetch-fulltext.py</code> — retrieve and save attachment text</a></h3>
 <p>Fetches the full text of a Zotero attachment and saves it to a local file. Only prints status; never prints content.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/fetch-fulltext.py ITEMKEY inbox/bron.txt
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/fetch-fulltext.py ITEMKEY inbox/bron.txt
 # Output: Saved: inbox/bron.txt (12,345 chars, type: application/pdf)
 </code></pre>
 <p>For HTML snapshots the script extracts only the main article text via <strong>trafilatura</strong> (<code>extract_article_text()</code>), stripping navigation/ads/comments so full-page snapshots (e.g. Tweakers) don't bloat the bundle or slow <code>olw ingest</code>; it falls back to a naive tag-strip if trafilatura is unavailable, returns nothing, <strong>or returns fewer than 300 words</strong> — the same threshold at which <code>build-zotero-bundle.py</code> rejects a bundle, so below it the choice is between boilerplate and nothing at all. Until 22 August 2026 the fallback only checked whether the extraction was empty, which a degenerate extraction is not: four Skipr and Zorgvisie articles with perfectly good snapshots yielded 58, 183, 52 and 239 words where the naive strip found 498, 587, 966 and 717, and all four were rejected as empty. Across all 198 snapshots in the Zotero store, 56 go from rejected to usable. The threshold is absolute rather than a ratio, because producing far less text than the naive strip is exactly what trafilatura is for. <code>trafilatura</code> must be installed in the zotero-mcp venv.</p>
@@ -260,7 +260,7 @@ claude
 </ul>
 <p>Backend is selected via <code>--backend ollama|mlx</code> or the <code>LLM_BACKEND</code> env var in <code>ResearchVault/.env</code>. Prints only status lines.</p>
 <p>By default the reasoning step is suppressed: <code>/no_think</code> is prepended to the instruction and <code>think: false</code> goes into the Ollama payload. Pass <code>--denk</code> to keep reasoning on. Note that <code>--no-think</code> is a no-op left over from an earlier version — it is a <code>store_true</code> flag whose default is already <code>True</code>, so it cannot switch anything off; <code>--denk</code> is the counterpart that actually does. Reasoning is markedly slower, so whether it is on belongs in any report that compares model output.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/bron.txt \
   --output raw/notitie.md \
   --prompt "Summarise this source in Dutch..." \
@@ -269,7 +269,7 @@ claude
 </code></pre>
 <h3 id="zotero-remove-from-inboxpy--remove-processed-item-from-_inbox"><a class="header" href="#zotero-remove-from-inboxpy--remove-processed-item-from-_inbox"><code>zotero-remove-from-inbox.py</code> — remove processed item from <code>_inbox</code></a></h3>
 <p>Removes the item from the <code>_inbox</code> collection in Zotero. Uses the local Zotero API by default (requires Zotero desktop running); mode is controlled by <code>ZOTERO_ACCESS</code> (see <code>zotero_api.py</code>).</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
 # Output: Item ITEMKEY removed from _inbox.
 </code></pre>
 

@@ -204,7 +204,7 @@
 <p><strong>The safe pipeline — a local build followed by local olw stages:</strong></p>
 <p>On Go, a canonical bundle is built from the Zotero item; source content is written to a local file and never returned to the terminal:</p>
 <pre><code class="language-bash"># Build the canonical bundle — only JSON status returned, no source content
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py \
   --item-key ITEMKEY
 # → {"status": "ok", "path": "raw/smith2024keyword__ITEMKEY.md"}
 </code></pre>
@@ -246,7 +246,7 @@ olw review     # human quality gate in Claude Code; on approval, publish to wiki
 <li><code>force_args</code> assumes the backend lets command-line flags win over its own configuration files. True for olw; worth smoke-testing for any new backend.</li>
 <li>Cloud sync typically does not preserve unix permission bits, so a restored <code>.confidential</code> may no longer be mode 600. The guardrail checks presence, not permissions, so this weakens defence in depth without breaking the guarantee.</li>
 </ul>
-<p>Run <code>python3 .claude/migrate-wiki-backend.py &lt;vault&gt; --verify</code> to check that config, marker, and permissions still line up.</p>
+<p>Run <code>python3 bin/migrate-wiki-backend.py &lt;vault&gt; --verify</code> to check that config, marker, and permissions still line up.</p>
 
                     </main>
 

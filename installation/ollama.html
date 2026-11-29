@@ -222,11 +222,11 @@ brew services start ollama
 <pre><code class="language-bash">ollama list
 </code></pre>
 <h2 id="6d-how-ollama-is-used-in-the-workflow"><a class="header" href="#6d-how-ollama-is-used-in-the-workflow">6d. How Ollama is used in the workflow</a></h2>
-<p>mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from <code>wiki.toml</code> and calls Ollama during <code>olw compile</code> to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — <code>.claude/ollama-generate.py</code> — to call Ollama via its REST API rather than the CLI.</p>
+<p>mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from <code>wiki.toml</code> and calls Ollama during <code>olw compile</code> to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — <code>bin/ollama-generate.py</code> — to call Ollama via its REST API rather than the CLI.</p>
 <p><strong>Why a helper script instead of <code>ollama run</code>?</strong></p>
 <p>The Ollama CLI (<code>ollama run mistral-small:22b &lt; file.txt</code>) produces terminal output with ANSI escape codes and a loading spinner. When this output is captured by Claude Code's bash tool, the result contains hundreds of lines of control characters that need to be stripped before the content is usable. The helper script avoids this entirely by talking directly to the Ollama REST API at <code>http://localhost:11434/api/generate</code>.</p>
 <p><strong>Usage (fallback helper, outside the olw pipeline):</strong></p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/source.txt \
   --output raw/notes/note.md \
   --prompt "Write a note in the same language as the source text..."
@@ -234,7 +234,7 @@ brew services start ollama
 <p>The script prints only status lines (<code>Input: ...</code>, <code>Model: ...</code>, <code>Written: ...</code>) — never the source content or the generated text. This ensures source content does not appear in Claude Code's context.</p>
 <p><strong>Test whether Ollama is reachable:</strong></p>
 <pre><code class="language-bash">echo "Test" &gt; /tmp/test.txt
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input /tmp/test.txt \
   --output /tmp/test-out.txt \
   --prompt "Say only: works."

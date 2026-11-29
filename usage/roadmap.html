@@ -209,9 +209,9 @@
 <li>Press 👎 on clearly irrelevant items</li>
 </ul>
 <p><code>feedreader-learn.py</code> runs automatically at 06:15 every morning. Run it manually for a progress report:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 </code></pre>
-<p>Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in <code>.claude/feedreader-score.py</code>:</p>
+<p>Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in <code>bin/feedreader-score.py</code>:</p>
 <pre><code class="language-python">THRESHOLD_GREEN  = ...   # from the recommendation
 THRESHOLD_YELLOW = ...   # from the recommendation
 </code></pre>

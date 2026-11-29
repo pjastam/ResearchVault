@@ -295,7 +295,7 @@
 <p><strong>Use 👎 liberally</strong> on off-topic headlines. Unclicked items are ambiguous — they could mean "not seen" just as easily as "not interesting." Only 👎 signals are unambiguous rejections.</p>
 <p>"Added to Zotero" is detected two ways, by URL and by title. The URL half was silently broken until 16 August 2026: it queried the Zotero table that holds file paths rather than the one that holds URLs, so it always came back empty. Title matching covered for it, which is precisely why it went unnoticed — a dead signal propped up by its neighbour looks exactly like a quiet day. The counts are now compared on a normalised URL, so the link Zotero recorded after redirects still matches the one the feedreader read from the RSS. Threshold statistics count each article once rather than each log line, so an article that arrived repeatedly cannot outweigh the rest.</p>
 <p><code>feedreader-learn.py</code> runs as the last step of the morning batch (triggered by your login) and again at 09:00, 12:00, 15:00, 18:00 and 21:00, and tracks signal quality. Run it manually for a progress report:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 </code></pre>
 <p>It prints an evidence table for <strong><code>THRESHOLD_STAR</code></strong> — the only threshold in the pipeline with consequences, since it decides what gets auto-starred. <code>THRESHOLD_GREEN</code> and <code>THRESHOLD_YELLOW</code> only colour the 🟢/🟡/🔴 label; nothing is filtered out (the sole limit is <code>MAX_FEED_ITEMS</code>, a count).</p>
 <p>The table reports, per candidate threshold: how many items you would star, how many of those ended up in Zotero, and the <strong>lift</strong> over the base rate — precision divided by the fraction of all articles that ever reached Zotero (2.6% as of 19 Aug 2026). A lift of 1.0 means the score tells you nothing you could not get by starring at random.</p>
@@ -355,7 +355,7 @@ THRESHOLD_YELLOW = ...   # from the recommendation
 <pre><code>/research  →  [0]
 </code></pre>
 <p>Optionally, run <code>index-score.py</code> first to pre-rank items:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 </code></pre>
 <p>This scores each <code>_inbox</code> item by semantic similarity to your existing Zotero library (0–100) and prints a sorted list. Both sides come from ChromaDB, so it works with whichever embedding model <code>zotero-mcp</code> is configured with. Claude Code uses these scores during the review session.</p>
 <h3 id="the-web-review-page-reads-a-snapshot-not-a-live-run"><a class="header" href="#the-web-review-page-reads-a-snapshot-not-a-live-run">The web review page reads a snapshot, not a live run</a></h3>
@@ -386,7 +386,7 @@ so instead of presenting an unsorted list as if it were ranked.</li>
 </div>
 <p><strong>The <code>📖</code> tag</strong> is set in Phase 1 when you need more information before deciding. In Phase 2, <code>summarize_item.py</code> generates a compact summary (Introduction · Key findings · Relevance) locally via the fallback model <code>qwen3.5:9b</code> and writes it to <code>inbox/_summary_ITEMKEY.md</code>. Claude Code shows you the path; you read the file and give your decision. No summary text reaches the Anthropic API.</p>
 <h3 id="score-based-treatment-for-untagged-items"><a class="header" href="#score-based-treatment-for-untagged-items">Score-based treatment (for untagged items)</a></h3>
-<!--verify: describes=.claude/index-score.py bevestigd-->
+<!--verify: describes=bin/index-score.py bevestigd-->
 <div class="table-wrapper"><table><thead><tr><th>Score</th><th>Treatment</th></tr></thead><tbody>
 <tr><td>🟢 ≥70 <!--verify: const=:THRESHOLD_GREEN--></td><td>Show title + score; ask Go/No-go directly — strong match, no summary needed</td></tr>
 <tr><td>🟡 40 <!--verify: const=:THRESHOLD_YELLOW-->–69</td><td>Generate a 2–3 sentence summary via <code>summarize_item.py</code> (local fallback model <code>qwen3.5:9b</code>); ask Go/No-go</td></tr>
@@ -454,7 +454,7 @@ zotero-mcp db-status   # check current database status
 <h2 id="youtube-videos"><a class="header" href="#youtube-videos">YouTube videos</a></h2>
 <p>YouTube items follow an <strong>eager transcript pipeline</strong>: when you mark a video ✅ in the feedreader, <code>attach-transcript.py</code> runs automatically and stores a cleaned transcript as an attachment in the Zotero item — mirroring how a PDF accompanies a paper. This makes Go/No-go decisions content-based.</p>
 <p><strong>If the transcript attachment is missing</strong> (e.g. for manually added items), run it explicitly:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://www.youtube.com/watch?v=..."
 </code></pre>
 <p>This script:</p>
@@ -470,7 +470,7 @@ zotero-mcp db-status   # check current database status
 <hr />
 <h2 id="podcasts"><a class="header" href="#podcasts">Podcasts</a></h2>
 <p>Podcast transcripts are created manually via <code>attach-transcript.py</code> — whisper.cpp requires audio download and transcription (minutes of processing), so it cannot run in the batch pipeline.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://podcast-episode-page-url"
 </code></pre>
 <p>This script:</p>
@@ -566,7 +566,7 @@ claude
 </li>
 <li>
 <p>Optionally, run <code>index-score.py</code> first to prioritize your review:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 </code></pre>
 <p>This ranks all <code>_inbox</code> items by semantic similarity to your existing library (using the ChromaDB embeddings from zotero-mcp), so you know which items to focus on.</p>
 </li>
@@ -589,10 +589,10 @@ claude
 </ol>
 <hr />
 <h2 id="helper-scripts"><a class="header" href="#helper-scripts">Helper scripts</a></h2>
-<p>The workflow uses three helper scripts in <code>.claude/</code>. They keep source content out of Claude Code's context and handle Zotero write operations.</p>
+<p>The workflow uses three helper scripts in <code>bin/</code>. They keep source content out of Claude Code's context and handle Zotero write operations.</p>
 <h3 id="fetch-fulltextpy--retrieve-and-save-attachment-text"><a class="header" href="#fetch-fulltextpy--retrieve-and-save-attachment-text"><code>fetch-fulltext.py</code> — retrieve and save attachment text</a></h3>
 <p>Fetches the full text of a Zotero attachment and saves it to a local file. Only prints status; never prints content.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/fetch-fulltext.py ITEMKEY inbox/bron.txt
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/fetch-fulltext.py ITEMKEY inbox/bron.txt
 # Output: Saved: inbox/bron.txt (12,345 chars, type: application/pdf)
 </code></pre>
 <p>For HTML snapshots the script extracts only the main article text via <strong>trafilatura</strong> (<code>extract_article_text()</code>), stripping navigation/ads/comments so full-page snapshots (e.g. Tweakers) don't bloat the bundle or slow <code>olw ingest</code>; it falls back to a naive tag-strip if trafilatura is unavailable, returns nothing, <strong>or returns fewer than 300 words</strong> — the same threshold at which <code>build-zotero-bundle.py</code> rejects a bundle, so below it the choice is between boilerplate and nothing at all. Until 22 August 2026 the fallback only checked whether the extraction was empty, which a degenerate extraction is not: four Skipr and Zorgvisie articles with perfectly good snapshots yielded 58, 183, 52 and 239 words where the naive strip found 498, 587, 966 and 717, and all four were rejected as empty. Across all 198 snapshots in the Zotero store, 56 go from rejected to usable. The threshold is absolute rather than a ratio, because producing far less text than the naive strip is exactly what trafilatura is for. <code>trafilatura</code> must be installed in the zotero-mcp venv.</p>
@@ -604,7 +604,7 @@ claude
 </ul>
 <p>Backend is selected via <code>--backend ollama|mlx</code> or the <code>LLM_BACKEND</code> env var in <code>ResearchVault/.env</code>. Prints only status lines.</p>
 <p>By default the reasoning step is suppressed: <code>/no_think</code> is prepended to the instruction and <code>think: false</code> goes into the Ollama payload. Pass <code>--denk</code> to keep reasoning on. Note that <code>--no-think</code> is a no-op left over from an earlier version — it is a <code>store_true</code> flag whose default is already <code>True</code>, so it cannot switch anything off; <code>--denk</code> is the counterpart that actually does. Reasoning is markedly slower, so whether it is on belongs in any report that compares model output.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/bron.txt \
   --output raw/notitie.md \
   --prompt "Summarise this source in Dutch..." \
@@ -613,7 +613,7 @@ claude
 </code></pre>
 <h3 id="zotero-remove-from-inboxpy--remove-processed-item-from-_inbox"><a class="header" href="#zotero-remove-from-inboxpy--remove-processed-item-from-_inbox"><code>zotero-remove-from-inbox.py</code> — remove processed item from <code>_inbox</code></a></h3>
 <p>Removes the item from the <code>_inbox</code> collection in Zotero. Uses the local Zotero API by default (requires Zotero desktop running); mode is controlled by <code>ZOTERO_ACCESS</code> (see <code>zotero_api.py</code>).</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
 # Output: Item ITEMKEY removed from _inbox.
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="roadmap"><a class="header" href="#roadmap">Roadmap</a></h1>
@@ -646,9 +646,9 @@ claude
 <li>Press 👎 on clearly irrelevant items</li>
 </ul>
 <p><code>feedreader-learn.py</code> runs automatically at 06:15 every morning. Run it manually for a progress report:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-learn.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 </code></pre>
-<p>Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in <code>.claude/feedreader-score.py</code>:</p>
+<p>Once ≥30 positives are reached, it will print a threshold recommendation. Apply it in <code>bin/feedreader-score.py</code>:</p>
 <pre><code class="language-python">THRESHOLD_GREEN  = ...   # from the recommendation
 THRESHOLD_YELLOW = ...   # from the recommendation
 </code></pre>
@@ -981,11 +981,11 @@ brew services start ollama
 <pre><code class="language-bash">ollama list
 </code></pre>
 <h2 id="6d-how-ollama-is-used-in-the-workflow"><a class="header" href="#6d-how-ollama-is-used-in-the-workflow">6d. How Ollama is used in the workflow</a></h2>
-<p>mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from <code>wiki.toml</code> and calls Ollama during <code>olw compile</code> to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — <code>.claude/ollama-generate.py</code> — to call Ollama via its REST API rather than the CLI.</p>
+<p>mistral-small:22b is the primary engine for generative tasks. The main path runs through olw (obsidian-llm-wiki), which reads its model choice from <code>wiki.toml</code> and calls Ollama during <code>olw compile</code> to turn canonical bundles into wiki drafts. For one-off or fallback generation outside the olw pipeline, the workflow uses a dedicated helper script — <code>bin/ollama-generate.py</code> — to call Ollama via its REST API rather than the CLI.</p>
 <p><strong>Why a helper script instead of <code>ollama run</code>?</strong></p>
 <p>The Ollama CLI (<code>ollama run mistral-small:22b &lt; file.txt</code>) produces terminal output with ANSI escape codes and a loading spinner. When this output is captured by Claude Code's bash tool, the result contains hundreds of lines of control characters that need to be stripped before the content is usable. The helper script avoids this entirely by talking directly to the Ollama REST API at <code>http://localhost:11434/api/generate</code>.</p>
 <p><strong>Usage (fallback helper, outside the olw pipeline):</strong></p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input  inbox/source.txt \
   --output raw/notes/note.md \
   --prompt "Write a note in the same language as the source text..."
@@ -993,7 +993,7 @@ brew services start ollama
 <p>The script prints only status lines (<code>Input: ...</code>, <code>Model: ...</code>, <code>Written: ...</code>) — never the source content or the generated text. This ensures source content does not appear in Claude Code's context.</p>
 <p><strong>Test whether Ollama is reachable:</strong></p>
 <pre><code class="language-bash">echo "Test" &gt; /tmp/test.txt
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/ollama-generate.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/ollama-generate.py \
   --input /tmp/test.txt \
   --output /tmp/test-out.txt \
   --prompt "Say only: works."
@@ -1379,7 +1379,7 @@ http://onlinelibrary.wiley.com/rss/journal/10.1002/(ISSN)1099-1050
   &lt;key&gt;ProgramArguments&lt;/key&gt;
   &lt;array&gt;
     &lt;string&gt;/Users/YOUR_USERNAME/.local/share/uv/tools/zotero-mcp-server/bin/python3&lt;/string&gt;
-    &lt;string&gt;/Users/YOUR_USERNAME/path/to/ResearchVault/.claude/feedreader-server.py&lt;/string&gt;
+    &lt;string&gt;/Users/YOUR_USERNAME/path/to/ResearchVault/bin/feedreader-server.py&lt;/string&gt;
   &lt;/array&gt;
   &lt;key&gt;RunAtLoad&lt;/key&gt;
   &lt;true/&gt;
@@ -1461,7 +1461,7 @@ sudo launchctl load /Library/LaunchDaemons/com.example.nachtelijke-taken.plist
 </ol>
 <p>With both settings active you can put the Mac mini to sleep at the end of the day instead of just locking the screen.</p>
 <p><strong>Run manually</strong> (first time, or on demand):</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/feedreader-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-score.py
 </code></pre>
 <p><strong>Access the filtered feeds:</strong></p>
 <ul>
@@ -1709,9 +1709,9 @@ SORT year DESC, file.name ASC
 <p><strong>Note:</strong> frontmatter tags must be written without <code>#</code> (e.g. <code>tags: [beleid, zorg]</code>). Obsidian adds the <code>#</code> in the UI automatically. Using <code>#</code> inside a YAML array breaks frontmatter parsing.</p>
 </blockquote>
 <h3 id="relevance-scoring-with-index-scorepy"><a class="header" href="#relevance-scoring-with-index-scorepy">Relevance scoring with index-score.py</a></h3>
-<!--verify: describes=.claude/index-score.py bevestigd-->
+<!--verify: describes=bin/index-score.py bevestigd-->
 <p>Before starting the Go/No-go review, you can run <code>index-score.py</code> to get a ranked list of inbox items sorted by semantic similarity to your existing library:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 </code></pre>
 <p>The script uses ChromaDB embeddings (whatever model <code>zotero-mcp</code> is configured with — see <a href="extensions/../installation/zotero-mcp.html">zotero-mcp</a>) to compute a relevance score (0–100) per item. It reads <em>both</em> sides from ChromaDB and carries no embedder of its own, so it works with either backend. Items with PDF annotations in Zotero weigh more heavily in the preference profile (weight 3 versus 1). Output labels: 🟢 strong match (≥70<!--verify: const=:THRESHOLD_GREEN-->) · 🟡 possibly relevant (40<!--verify: const=:THRESHOLD_YELLOW-->–69) · 🔴 weak match (&lt;40) — the thresholds are <code>THRESHOLD_GREEN</code> and <code>THRESHOLD_YELLOW</code> in <code>index-score.py</code>.</p>
 <h3 id="summary-requests"><a class="header" href="#summary-requests">Summary requests</a></h3>
@@ -2010,7 +2010,7 @@ claude
 <p><strong>The safe pipeline — a local build followed by local olw stages:</strong></p>
 <p>On Go, a canonical bundle is built from the Zotero item; source content is written to a local file and never returned to the terminal:</p>
 <pre><code class="language-bash"># Build the canonical bundle — only JSON status returned, no source content
-~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/build-zotero-bundle.py \
+~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/build-zotero-bundle.py \
   --item-key ITEMKEY
 # → {"status": "ok", "path": "raw/smith2024keyword__ITEMKEY.md"}
 </code></pre>
@@ -2052,7 +2052,7 @@ olw review     # human quality gate in Claude Code; on approval, publish to wiki
 <li><code>force_args</code> assumes the backend lets command-line flags win over its own configuration files. True for olw; worth smoke-testing for any new backend.</li>
 <li>Cloud sync typically does not preserve unix permission bits, so a restored <code>.confidential</code> may no longer be mode 600. The guardrail checks presence, not permissions, so this weakens defence in depth without breaking the guarantee.</li>
 </ul>
-<p>Run <code>python3 .claude/migrate-wiki-backend.py &lt;vault&gt; --verify</code> to check that config, marker, and permissions still line up.</p>
+<p>Run <code>python3 bin/migrate-wiki-backend.py &lt;vault&gt; --verify</code> to check that config, marker, and permissions still line up.</p>
 
                     </main>
 

@@ -193,7 +193,7 @@
 <pre><code>/research  →  [0]
 </code></pre>
 <p>Optionally, run <code>index-score.py</code> first to pre-rank items:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/index-score.py
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/index-score.py
 </code></pre>
 <p>This scores each <code>_inbox</code> item by semantic similarity to your existing Zotero library (0–100) and prints a sorted list. Both sides come from ChromaDB, so it works with whichever embedding model <code>zotero-mcp</code> is configured with. Claude Code uses these scores during the review session.</p>
 <h3 id="the-web-review-page-reads-a-snapshot-not-a-live-run"><a class="header" href="#the-web-review-page-reads-a-snapshot-not-a-live-run">The web review page reads a snapshot, not a live run</a></h3>
@@ -224,7 +224,7 @@ so instead of presenting an unsorted list as if it were ranked.</li>
 </div>
 <p><strong>The <code>📖</code> tag</strong> is set in Phase 1 when you need more information before deciding. In Phase 2, <code>summarize_item.py</code> generates a compact summary (Introduction · Key findings · Relevance) locally via the fallback model <code>qwen3.5:9b</code> and writes it to <code>inbox/_summary_ITEMKEY.md</code>. Claude Code shows you the path; you read the file and give your decision. No summary text reaches the Anthropic API.</p>
 <h3 id="score-based-treatment-for-untagged-items"><a class="header" href="#score-based-treatment-for-untagged-items">Score-based treatment (for untagged items)</a></h3>
-<!--verify: describes=.claude/index-score.py bevestigd-->
+<!--verify: describes=bin/index-score.py bevestigd-->
 <div class="table-wrapper"><table><thead><tr><th>Score</th><th>Treatment</th></tr></thead><tbody>
 <tr><td>🟢 ≥70 <!--verify: const=:THRESHOLD_GREEN--></td><td>Show title + score; ask Go/No-go directly — strong match, no summary needed</td></tr>
 <tr><td>🟡 40 <!--verify: const=:THRESHOLD_YELLOW-->–69</td><td>Generate a 2–3 sentence summary via <code>summarize_item.py</code> (local fallback model <code>qwen3.5:9b</code>); ask Go/No-go</td></tr>

@@ -205,7 +205,7 @@
 <h2 id="youtube-videos"><a class="header" href="#youtube-videos">YouTube videos</a></h2>
 <p>YouTube items follow an <strong>eager transcript pipeline</strong>: when you mark a video ✅ in the feedreader, <code>attach-transcript.py</code> runs automatically and stores a cleaned transcript as an attachment in the Zotero item — mirroring how a PDF accompanies a paper. This makes Go/No-go decisions content-based.</p>
 <p><strong>If the transcript attachment is missing</strong> (e.g. for manually added items), run it explicitly:</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://www.youtube.com/watch?v=..."
 </code></pre>
 <p>This script:</p>
@@ -221,7 +221,7 @@
 <hr />
 <h2 id="podcasts"><a class="header" href="#podcasts">Podcasts</a></h2>
 <p>Podcast transcripts are created manually via <code>attach-transcript.py</code> — whisper.cpp requires audio download and transcription (minutes of processing), so it cannot run in the batch pipeline.</p>
-<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 .claude/attach-transcript.py \
+<pre><code class="language-bash">~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/attach-transcript.py \
   --item-key ITEMKEY --url "https://podcast-episode-page-url"
 </code></pre>
 <p>This script:</p>
