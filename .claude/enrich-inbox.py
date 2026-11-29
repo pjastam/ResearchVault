@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from zotero_api import zotero_request
+import paden
 
 # ── Constanten ─────────────────────────────────────────────────────────────────
 
@@ -42,16 +43,17 @@ PUBLICATION_FIELD: dict = {
     # videoRecording, podcast, report etc. hebben geen publicatienaam-veld
 }
 
-CROSSREF_API = "https://api.crossref.org/works/{}?mailto=piet@pietstam.nl"
-UNPAYWALL_API = "https://api.unpaywall.org/v2/{}?email=piet@pietstam.nl"
+# Contactadres voor Crossref en Unpaywall: RESEARCHVAULT_CONTACT (zie paden.py). Unpaywall eist er een.
+CROSSREF_API = "https://api.crossref.org/works/{}" + (f"?mailto={paden.CONTACT}" if paden.CONTACT else "")
+UNPAYWALL_API = "https://api.unpaywall.org/v2/{}?email=" + paden.CONTACT
 VU_EZPROXY_PREFIX = "https://vu-nl.idm.oclc.org/login?url="
 
 PAPERS_DIR = Path.home() / "Zotero" / "Papers"
 SNAPSHOTS_DIR = Path.home() / "Zotero" / "Snapshots"
 TRANSCRIPTS_DIR = Path.home() / "Zotero" / "Transcripts"
-TRANSCRIPT_CACHE_DIR = Path(__file__).resolve().parent / "transcript_cache"
+TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 
-UA = "Mozilla/5.0 (Macintosh) enrich-inbox/1.0 (mailto:piet@pietstam.nl)"
+UA = "Mozilla/5.0 (Macintosh) enrich-inbox/1.0" + (f" (mailto:{paden.CONTACT})" if paden.CONTACT else "")
 
 # ── HTTP-helpers ────────────────────────────────────────────────────────────────
 
@@ -198,6 +200,9 @@ def fetch_og_tags(url: str) -> dict:
 # ── Fase 2: Bijlage ──────────────────────────────────────────────────────────────
 
 def unpaywall_lookup(doi: str) -> Optional[str]:
+    if not paden.CONTACT:
+        print("Unpaywall overgeslagen: RESEARCHVAULT_CONTACT is niet ingesteld", file=sys.stderr)
+        return None
     try:
         data = json.loads(_get(UNPAYWALL_API.format(urllib.parse.quote(doi, safe=""))))
         best = data.get("best_oa_location") or {}

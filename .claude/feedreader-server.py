@@ -33,8 +33,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SERVE_DIR  = Path.home() / ".local" / "share" / "feedreader-serve"
-SCRIPT_DIR = Path(__file__).parent
-SKIP_QUEUE = SCRIPT_DIR / "skip_queue.jsonl"
+import paden
+
+SKIP_QUEUE = paden.SKIP_QUEUE
 PORT       = int(os.environ.get("FEEDREADER_PORT", "8765"))   # override voor test-instance
 BIND       = os.environ.get("FEEDREADER_BIND", "")           # leeg = alle interfaces; testinstantie: 127.0.0.1
 # Alleen voor een testinstantie op 127.0.0.1: daar komt álle verkeer van loopback.
@@ -60,7 +61,7 @@ SCORES_SNAPSHOT = INBOX_DIR / "inbox-scores.json"
 # dit account alleen mag toevoegen. INBOX_QUEUE: eigen wachtrij voor een testinstantie.
 ITEMS_SNAPSHOT = INBOX_DIR / "inbox-items.json"
 JOBS_SNAPSHOT  = INBOX_DIR / "inbox-jobs.json"
-GO_QUEUE       = Path(os.environ.get("INBOX_QUEUE") or SCRIPT_DIR / "go_queue.jsonl")
+GO_QUEUE       = Path(os.environ.get("INBOX_QUEUE") or paden.GO_QUEUE)
 
 
 
@@ -297,7 +298,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
     # ── Inbox HTML ────────────────────────────────────────────────────────────
 
     def _serve_inbox_html(self):
-        html_path = SCRIPT_DIR / "inbox.html"
+        html_path = paden.INBOX_HTML
         if not html_path.exists():
             self._respond_html(404, "<p>inbox.html niet gevonden.</p>")
             return

@@ -231,7 +231,7 @@ def main():
                   file=sys.stderr)
 
     # Fallback voor PDF: pyzotero gebruikt het web-gebruiker-ID ook in lokale modus,
-    # waardoor /users/24775/... 404 geeft. Direct via de lokale REST API met /users/0/.
+    # waardoor /users/<nummer>/... 404 geeft. Direct via de lokale REST API met /users/0/.
     if not content and attachment_type == "application/pdf":
         try:
             import urllib.request as _ureq

@@ -5,8 +5,9 @@ Gedeelde functies voor authenticatie en item-beheer via het GReader-protocol
 van FreshRSS. Gebruikt door feedreader-score.py (auto-sterren) en
 feedreader-learn.py (leerloop: gestefd = positief, gelezen = negatief).
 
-Benodigde variabelen in ~/.bin/.researchvault-env of als omgevingsvariabele:
-  FRESHRSS_HA_URL         — basis-URL van FreshRSS (bijv. http://192.168.x.x:PORT)
+Benodigde variabelen in ~/bin/.researchvault-env of als omgevingsvariabele:
+  FRESHRSS_URL            — basis-URL van FreshRSS (bijv. http://192.168.x.x:PORT);
+                            de oude naam FRESHRSS_HA_URL werkt ook nog
   FRESHRSS_USER           — gebruikersnaam
   FRESHRSS_API_WACHTWOORD — API-wachtwoord (ingesteld via FreshRSS Profiel → API-wachtwoord)
 """
@@ -210,7 +211,7 @@ def load_freshrss_creds() -> dict:
     Geeft dict terug met sleutels 'url', 'user', 'password'.
     """
     creds = {
-        "url":      os.environ.get("FRESHRSS_HA_URL", ""),
+        "url":      os.environ.get("FRESHRSS_URL") or os.environ.get("FRESHRSS_HA_URL", ""),
         "user":     os.environ.get("FRESHRSS_USER", ""),
         "password": os.environ.get("FRESHRSS_API_WACHTWOORD", ""),
     }
@@ -222,6 +223,7 @@ def load_freshrss_creds() -> dict:
             line = line.strip()
             for key, var in [
                 ("url",      "FRESHRSS_HA_URL"),
+                ("url",      "FRESHRSS_URL"),
                 ("user",     "FRESHRSS_USER"),
                 ("password", "FRESHRSS_API_WACHTWOORD"),
             ]:

@@ -42,12 +42,11 @@ from zotero_api import zotero_request  # noqa: E402
 # ── Padconfiguratie ───────────────────────────────────────────────────────────
 
 VAULT_ROOT  = Path(__file__).resolve().parent.parent
+import paden  # noqa: E402
+
 CLAUDE_DIR  = VAULT_ROOT / ".claude"
-PYTHON      = Path(os.environ.get(
-    "ZOTERO_PYTHON",
-    "/Users/pietstam/.local/share/uv/tools/zotero-mcp-server/bin/python3",
-))
-FETCH_SCRIPT      = CLAUDE_DIR / "fetch-fulltext.py"
+PYTHON      = paden.PYTHON
+FETCH_SCRIPT      = paden.CODE / "fetch-fulltext.py"
 RAW_DIR           = VAULT_ROOT / "vault" / "raw"
 CACHE_DIR         = VAULT_ROOT / "vault" / ".cache"
 EXPORTER_VERSION  = "1.0"

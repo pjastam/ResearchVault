@@ -84,10 +84,12 @@ except ImportError:
 _hn = socket.gethostname()
 SERVER_HOST = _hn if _hn.endswith(".local") else _hn + ".local"
 
+import paden
+
 SCRIPT_DIR    = Path(__file__).parent
-FEEDS_FILE    = SCRIPT_DIR / "feedreader-list.txt"
+FEEDS_FILE    = paden.FEEDS_FILE
 SERVE_DIR     = Path.home() / ".local" / "share" / "feedreader-serve"
-LOG_FILE      = SCRIPT_DIR / "score_log.jsonl"
+LOG_FILE      = paden.SCORE_LOG
 STAR_QUEUE    = Path("/tmp/feedreader-star-queue.txt")
 CHROMA_PATH   = Path.home() / ".config" / "zotero-mcp" / "chroma_db"
 ZOTERO_SQLITE = Path.home() / "Zotero" / "zotero.sqlite"
@@ -136,8 +138,8 @@ ACADEMIC_FEED_PATTERNS = (
     "esb.nu",
     "mejudice.nl",
 )
-TRANSCRIPT_CACHE_DIR = SCRIPT_DIR / "transcript_cache"
-PURE_CACHE_DIR       = SCRIPT_DIR / "pure_cache"
+TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
+PURE_CACHE_DIR       = paden.PURE_CACHE
 PURE_FEED_PATTERNS   = ("pure.eur.nl", "research.vu.nl")
 # Minimum show notes length (chars) to be usable for content-based scoring and article generation;
 # shorter entries contain too little context for a meaningful embedding.

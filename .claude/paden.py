@@ -1,0 +1,56 @@
+"""
+paden.py — één plek voor de paden van de vault
+===============================================
+Scripts halen hier op waar hun gegevens liggen, waar hun buurscripts staan en met welke
+Python ze elkaar starten. Zo kan de code verhuizen zonder dat een script zijn gegevens
+kwijtraakt, en staat er geen pad of gegeven van één bepaalde machine in de scripts zelf.
+
+Instellingen (omgeving, of een regel NAAM=waarde in MACHINE_ENV):
+    ZOTERO_PYTHON          — de Python van zotero-mcp, als die niet op de standaardplek staat
+    RESEARCHVAULT_CONTACT  — e-mailadres dat Crossref en Unpaywall als afzender krijgen
+"""
+
+import os
+from pathlib import Path
+
+CODE  = Path(__file__).resolve().parent   # hier staan de scripts
+REPO  = CODE.parent
+DATA  = REPO / ".claude"                  # logboek, wachtrijen en caches
+VAULT = REPO / "vault"
+
+MACHINE_ENV = Path.home() / "bin" / ".researchvault-env"
+
+FEEDS_FILE       = DATA / "feedreader-list.txt"
+SCORE_LOG        = DATA / "score_log.jsonl"
+SKIP_QUEUE       = DATA / "skip_queue.jsonl"
+GO_QUEUE         = DATA / "go_queue.jsonl"
+INBOX_REMOVALS   = DATA / "inbox-removals.jsonl"
+BACKFILL_STATE   = DATA / "backfill_state.json"
+INBOX_HTML       = DATA / "inbox.html"
+TRANSCRIPT_CACHE = DATA / "transcript_cache"
+ARTICLE_CACHE    = DATA / "article_cache"
+PURE_CACHE       = DATA / "pure_cache"
+
+
+def instelling(naam: str) -> str:
+    """Waarde uit de omgeving, anders uit MACHINE_ENV; leeg als ze nergens staat."""
+    waarde = os.environ.get(naam, "")
+    if waarde:
+        return waarde
+    try:
+        regels = MACHINE_ENV.read_text(encoding="utf-8").splitlines()
+    except OSError:  # geen bestand, of een dienstaccount dat er niet bij mag
+        return ""
+    for regel in regels:
+        n, _, w = regel.strip().removeprefix("export ").partition("=")
+        if n == naam:
+            waarde = w.strip().strip('"').strip("'")
+    return waarde
+
+
+# De scripts lezen de zoekindex die zotero-mcp schrijft; met diens Python gebruiken ze
+# dezelfde chromadb-versie als de schrijver.
+PYTHON = Path(os.environ.get("ZOTERO_PYTHON")
+              or Path.home() / ".local" / "share" / "uv" / "tools" / "zotero-mcp-server" / "bin" / "python3")
+
+CONTACT = instelling("RESEARCHVAULT_CONTACT")

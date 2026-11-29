@@ -32,19 +32,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+import paden  # noqa: E402
+
 VAULT_ROOT = SCRIPT_DIR.parent
 VAULT_DIR  = VAULT_ROOT / "vault"
 CACHE_DIR  = VAULT_DIR / ".cache"
-PYTHON     = Path("/Users/pietstam/.local/share/uv/tools/zotero-mcp-server/bin/python3")
+PYTHON     = paden.PYTHON
 
 # INBOX_QUEUE: eigen wachtrij voor een testinstantie.
-QUEUE     = Path(os.environ.get("INBOX_QUEUE") or SCRIPT_DIR / "go_queue.jsonl")
+QUEUE     = Path(os.environ.get("INBOX_QUEUE") or paden.GO_QUEUE)
 HELD      = QUEUE.with_name(QUEUE.stem + ".held.jsonl")
-REMOVALS  = SCRIPT_DIR / "inbox-removals.jsonl"
+REMOVALS  = paden.INBOX_REMOVALS
 JOBS      = CACHE_DIR / "inbox-jobs.json"
 ITEMS     = CACHE_DIR / "inbox-items.json"
 LOCK      = Path("/tmp/inbox-drain.lock")
-TRANSCRIPT_CACHE_DIR = SCRIPT_DIR / "transcript_cache"
+TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 
 OPS            = ("go", "nogo", "summarize", "refresh")
 MAX_REGELS     = 200      # de server is publiek: een volgeschreven wachtrij mag geen uren werk geven

@@ -46,9 +46,10 @@ from feedreader_labels import (
 
 # ── Configuratie ──────────────────────────────────────────────────────────────
 
-SCRIPT_DIR      = Path(__file__).parent
-LOG_FILE        = SCRIPT_DIR / "score_log.jsonl"
-SKIP_QUEUE      = SCRIPT_DIR / "skip_queue.jsonl"
+import paden
+
+LOG_FILE        = paden.SCORE_LOG
+SKIP_QUEUE      = paden.SKIP_QUEUE
 STAR_QUEUE      = Path("/tmp/feedreader-star-queue.txt")
 ZOTERO_SQLITE   = Path.home() / "Zotero" / "zotero.sqlite"
 INBOX_ID        = 333
@@ -533,7 +534,7 @@ def cleanup_transcript_cache(max_age_days: int = 90) -> None:
     """Verwijder transcript- en artikel-cache-bestanden ouder dan max_age_days dagen."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     removed = 0
-    for cache_dir in [SCRIPT_DIR / "transcript_cache", SCRIPT_DIR / "article_cache"]:
+    for cache_dir in [paden.TRANSCRIPT_CACHE, paden.ARTICLE_CACHE]:
         if not cache_dir.exists():
             continue
         for cache_file in cache_dir.glob("*"):

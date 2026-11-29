@@ -42,9 +42,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+import paden  # noqa: E402
 REPO_ROOT  = SCRIPT_DIR.parent
 REPORT_DIR = REPO_ROOT / "vault" / ".cache"          # gitignored
-STATE_FILE = SCRIPT_DIR / "backfill_state.json"
+STATE_FILE = paden.BACKFILL_STATE
 
 YT_LINE_PREFIX = "https://www.youtube.com/feeds/videos.xml?channel_id="
 YTDLP_TIMEOUT  = 120

@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import paden
+
 # Laad vault .env als ZOTERO_API_KEY nog niet in de omgeving staat
 if not os.environ.get("ZOTERO_API_KEY"):
     _env_file = Path(__file__).parent.parent / ".env"
@@ -29,8 +31,8 @@ if not os.environ.get("ZOTERO_API_KEY"):
 
 _MODE       = os.environ.get("ZOTERO_ACCESS", "local")
 _API_KEY    = os.environ.get("ZOTERO_API_KEY", "")
-_LIBRARY_ID = os.environ.get("ZOTERO_LIBRARY_ID", "24775")
-_UA         = "Mozilla/5.0 (Macintosh) zotero-api/1.0 (mailto:piet@pietstam.nl)"
+_LIBRARY_ID = os.environ.get("ZOTERO_LIBRARY_ID", "")   # alleen nodig in de stand web
+_UA         = "Mozilla/5.0 (Macintosh) zotero-api/1.0" + (f" (mailto:{paden.CONTACT})" if paden.CONTACT else "")
 
 _LOCAL_BASE = "http://localhost:23119/api/users/0"
 _WEB_BASE   = f"https://api.zotero.org/users/{_LIBRARY_ID}"
@@ -114,9 +116,9 @@ def zotero_request(
         headers  = {} if method == "GET" else _local_write_headers()
 
     else:  # web
-        if not _API_KEY:
+        if not _API_KEY or not _LIBRARY_ID:
             print(
-                "FOUT: ZOTERO_API_KEY niet ingesteld (vereist voor ZOTERO_ACCESS=web).",
+                "FOUT: ZOTERO_API_KEY of ZOTERO_LIBRARY_ID niet ingesteld (beide vereist voor ZOTERO_ACCESS=web).",
                 file=sys.stderr,
             )
             sys.exit(1)

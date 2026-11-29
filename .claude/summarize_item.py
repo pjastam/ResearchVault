@@ -50,20 +50,17 @@ import sys
 import tempfile
 from pathlib import Path
 
+import paden
+
 # ── Padconfiguratie ───────────────────────────────────────────────────────────
 
 VAULT_ROOT        = Path(__file__).resolve().parent.parent   # ResearchVault/
 CLAUDE_DIR        = VAULT_ROOT / ".claude"
 INBOX_DIR         = VAULT_ROOT / "vault" / ".cache"
-TRANSCRIPT_CACHE  = CLAUDE_DIR / "transcript_cache"
-PYTHON            = Path(
-    os.environ.get(
-        "ZOTERO_PYTHON",
-        "/Users/pietstam/.local/share/uv/tools/zotero-mcp-server/bin/python3",
-    )
-)
-FETCH_SCRIPT      = CLAUDE_DIR / "fetch-fulltext.py"
-GENERATE_SCRIPT   = CLAUDE_DIR / "ollama-generate.py"
+TRANSCRIPT_CACHE  = paden.TRANSCRIPT_CACHE
+PYTHON            = paden.PYTHON
+FETCH_SCRIPT      = paden.CODE / "fetch-fulltext.py"
+GENERATE_SCRIPT   = paden.CODE / "ollama-generate.py"
 DEFAULT_MODEL     = "qwen3.5:9b"
 
 _env = VAULT_ROOT / ".env"

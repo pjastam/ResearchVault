@@ -36,12 +36,13 @@ from pathlib import Path
 from feedreader_identity import podcast_cache_ids
 from whisper_local import WHISPER_MODEL, transcribe_audio
 from zotero_api import zotero_request
+import paden
 
 # ── Padconfiguratie ───────────────────────────────────────────────────────────
 
 VAULT_ROOT           = Path(__file__).resolve().parent.parent
 CLAUDE_DIR           = VAULT_ROOT / ".claude"
-TRANSCRIPT_CACHE_DIR = CLAUDE_DIR / "transcript_cache"
+TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 TRANSCRIPTS_DIR      = Path.home() / "Zotero" / "Transcripts"
 INBOX_DIR            = VAULT_ROOT / "vault" / ".cache"
 
@@ -52,11 +53,8 @@ if _env.exists():
         load_dotenv(_env, override=False)
     except ImportError:
         pass
-PYTHON               = Path(os.environ.get(
-    "ZOTERO_PYTHON",
-    "/Users/pietstam/.local/share/uv/tools/zotero-mcp-server/bin/python3",
-))
-GENERATE_SCRIPT      = CLAUDE_DIR / "ollama-generate.py"
+PYTHON               = paden.PYTHON
+GENERATE_SCRIPT      = paden.CODE / "ollama-generate.py"
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
 
