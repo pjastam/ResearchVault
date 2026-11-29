@@ -17,9 +17,9 @@ de stock-tegenhanger van de per-item feedreader-Go.
 
 Gebruik:
     PY=~/.local/share/uv/tools/zotero-mcp-server/bin/python3
-    $PY .claude/backfill-annotated.py --dry-run            # alleen tellen, niets bouwen
-    $PY .claude/backfill-annotated.py --limit 5            # bake-off: eerste 5 bundels
-    $PY .claude/backfill-annotated.py                      # hele Golf 0 (277)
+    $PY bin/backfill-annotated.py --dry-run            # alleen tellen, niets bouwen
+    $PY bin/backfill-annotated.py --limit 5            # bake-off: eerste 5 bundels
+    $PY bin/backfill-annotated.py                      # hele Golf 0 (277)
 
 Vereist een bereikbare Zotero (default ZOTERO_ACCESS=local → Zotero desktop draait;
 of ZOTERO_ACCESS=web met ZOTERO_API_KEY voor headless).

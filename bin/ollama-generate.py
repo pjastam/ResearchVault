@@ -8,7 +8,7 @@ Ondersteunt twee backends:
   Start met: python3 -m mlx_lm server --model mlx-community/Qwen3-8B-4bit
 
 Gebruik:
-    python3 .claude/ollama-generate.py \\
+    python3 bin/ollama-generate.py \\
         --input  inbox/bron.txt \\
         --output literature/notitie.md \\
         --prompt "Schrijf een literatuurnotitie in het Nederlands..."

@@ -3,16 +3,20 @@ name: tests
 # De paden stonden hier tot 28 aug 2026 als een handmatige lijst van 24 bestanden. Die
 # liep achter: feedreader_core.py stond er niet in (juist het bestand dat de suite brak),
 # en na het hernoemen van test_attach_transcript.py wees een regel naar een bestand dat
-# niet meer bestond. Een glob over alle Python in .claude/ kan niet verlopen; logs, HTML
+# niet meer bestond. Een glob over alle Python in bin/, tests/ en compartimenten/ kan niet verlopen; logs, HTML
 # en JSON blijven er buiten, zodat een gewijzigd score_log.jsonl geen run uitlokt.
 on:
   push:
     paths:
-      - '.claude/**/*.py'
+      - 'bin/**/*.py'
+      - 'tests/**/*.py'
+      - 'compartimenten/**/*.py'
       - '.github/workflows/tests.yml'
   pull_request:
     paths:
-      - '.claude/**/*.py'
+      - 'bin/**/*.py'
+      - 'tests/**/*.py'
+      - 'compartimenten/**/*.py'
       - '.github/workflows/tests.yml'
 
 jobs:
@@ -36,4 +40,4 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python3 -m unittest discover -s .claude -p 'test_*.py' -v
+      - run: PYTHONPATH=bin python3 -m unittest discover -s tests -p 'test_*.py' -v

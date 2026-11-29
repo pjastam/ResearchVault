@@ -22,9 +22,9 @@ stdout = één JSON-object; voortgang naar stderr.
 
 Gebruik:
     PY=~/.local/share/uv/tools/zotero-mcp-server/bin/python3
-    $PY .claude/backfill-scout.py --source youtube --target "McElreath" --enrich-top-n 25
-    $PY .claude/backfill-scout.py --source podcast --target "In Our Time"
-    $PY .claude/backfill-scout.py --source scholar --target "van de Ven"
+    $PY bin/backfill-scout.py --source youtube --target "McElreath" --enrich-top-n 25
+    $PY bin/backfill-scout.py --source podcast --target "In Our Time"
+    $PY bin/backfill-scout.py --source scholar --target "van de Ven"
 """
 from __future__ import annotations
 

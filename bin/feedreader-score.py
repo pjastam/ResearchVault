@@ -1253,7 +1253,7 @@ def main():
     # dat af van het kalenderjaar.
     week_str = f"{iso[0]}-week{iso[1]:02d}"
     # Gitignored instance-data; de upload loopt via een script buiten deze repo
-    REPO_DIR = SCRIPT_DIR.parent  # .claude/ -> ResearchVault root
+    REPO_DIR = SCRIPT_DIR.parent  # bin/ -> ResearchVault root
     digest_path = REPO_DIR / "vault" / ".cache" / "digest" / f"digest-{week_str}.md"
     if digest_path.exists():
         # Eén digest per week: een mislukte push kan zo hetzelfde bestand opnieuw proberen.

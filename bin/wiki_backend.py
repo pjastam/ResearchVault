@@ -58,7 +58,7 @@ def load(vault) -> dict:
     if not cfg_path.is_file():
         return _err(
             f"{CONFIG_NAME} ontbreekt in {vpath}. Repareer met: "
-            f"python3 .claude/migrate-wiki-backend.py {vpath} --apply"
+            f"python3 bin/migrate-wiki-backend.py {vpath} --apply"
         )
     try:
         doc = tomllib.loads(cfg_path.read_text(encoding="utf-8"))

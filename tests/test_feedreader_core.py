@@ -44,7 +44,7 @@ try:  # pragma: no cover — hangt van de omgeving af, niet van de code
 except ImportError:
     sys.modules["numpy"] = types.ModuleType("numpy")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 
 from feedreader_core import splits_uitval  # noqa: E402
 from feedreader_fetch import fetch_feed  # noqa: E402

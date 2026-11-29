@@ -24,7 +24,7 @@ De echte zekerheid blijft: (a) jouw inhoudelijke ontgevoeliging en (b) de persoo
 `olw review`-gate als tweede menselijke checkpoint vóór publicatie.
 
 Gebruik:
-    python3 .claude/declassify-to-personal.py --note PAD --confirm-desensitized
+    python3 compartimenten/declassify-to-personal.py --note PAD --confirm-desensitized
                                               [--slug SLUG] [--title TITEL] [--tags a,b]
                                               [--dry-run] [--no-ingest]
 
@@ -41,7 +41,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import wiki_backend  # noqa: E402
 
 # ── Padconfiguratie ───────────────────────────────────────────────────────────

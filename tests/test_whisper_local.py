@@ -15,7 +15,7 @@ import unittest
 from types import SimpleNamespace
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = Path(__file__).resolve().parent.parent / "bin"
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import whisper_local as wl  # noqa: E402  — kan pas na de sys.path-aanpassing

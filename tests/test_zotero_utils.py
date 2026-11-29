@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 
 sys.modules.setdefault("numpy", types.ModuleType("numpy"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 
 from feedreader_core import WEIGHT_ANNOTATIONS, WEIGHT_DEFAULT  # noqa: E402
 from zotero_utils import get_library_keys_with_weights, make_sqlite_copy  # noqa: E402

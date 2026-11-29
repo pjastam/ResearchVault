@@ -14,8 +14,8 @@ Fase-G-lattice. Twee subcommando's:
            en een omkeerbaar move-manifest. Dry-run is de default; --apply voert echt uit.
 
 Gebruik:
-    python3 .claude/confidential-triage.py scan  [--root PAD] [--seeds PAD] [--report PAD]
-    python3 .claude/confidential-triage.py move  --org NAAM --manifest PAD [--root PAD] [--apply]
+    python3 compartimenten/confidential-triage.py scan  [--root PAD] [--seeds PAD] [--report PAD]
+    python3 compartimenten/confidential-triage.py move  --org NAAM --manifest PAD [--root PAD] [--apply]
 
 PRIVACY (niet-onderhandelbaar): dit script leest notitie-inhoud UITSLUITEND lokaal en print
 die NOOIT. Stdout bevat alleen een JSON-statusobject (tellingen + paden). Het vlag-rapport is

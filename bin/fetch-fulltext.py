@@ -3,7 +3,7 @@
 fetch-fulltext.py — Haal de volledige tekst van een Zotero-item op en sla op naar bestand.
 
 Gebruik:
-    python3 .claude/fetch-fulltext.py ITEMKEY inbox/bestand.txt
+    python3 bin/fetch-fulltext.py ITEMKEY inbox/bestand.txt
 
 De volledige tekst wordt naar het opgegeven bestand geschreven.
 Alleen lengte en status worden geprint — nooit de inhoud zelf.

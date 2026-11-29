@@ -3,7 +3,7 @@
 zotero-remove-from-inbox.py — Verwijder een item uit de Zotero _inbox collectie.
 
 Gebruik:
-    python3 .claude/zotero-remove-from-inbox.py ITEMKEY
+    python3 bin/zotero-remove-from-inbox.py ITEMKEY
 
 Modus via ZOTERO_ACCESS (default: local — vereist Zotero desktop).
 """

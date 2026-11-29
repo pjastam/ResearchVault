@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 def _laad():
-    pad = Path(__file__).resolve().parent / "feedreader-server.py"
+    pad = Path(__file__).resolve().parent.parent / "bin" / "feedreader-server.py"
     spec = importlib.util.spec_from_file_location("feedreader_server", pad)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -282,7 +282,7 @@ class TestGeenZotero(unittest.TestCase):
     """De server mag geen proces meer starten en geen Zotero-script meer kennen."""
 
     def test_geen_subprocess_en_geen_zoteroscripts(self):
-        bron = (Path(__file__).resolve().parent / "feedreader-server.py").read_text()
+        bron = (Path(__file__).resolve().parent.parent / "bin" / "feedreader-server.py").read_text()
         for verboden in ("import subprocess", "zotero-inbox.py", "zotero-remove-from-inbox.py",
                          "build-zotero-bundle.py", "attach-transcript.py", "summarize_item.py",
                          "ZOTERO_ACCESS", "wiki_backend"):

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HIER = Path(__file__).resolve().parent
+HIER = Path(__file__).resolve().parent.parent / "bin"   # de map met de scripts
 sys.path.insert(0, str(HIER))
 import paden  # noqa: E402
 
@@ -20,6 +20,7 @@ class Standaardplekken(unittest.TestCase):
         self.assertEqual(paden.DATA, HIER.parent / ".claude")
         self.assertEqual(paden.SCORE_LOG, HIER.parent / ".claude" / "score_log.jsonl")
         self.assertEqual(paden.GO_QUEUE.name, "go_queue.jsonl")
+        self.assertEqual(paden.INBOX_HTML, HIER / "inbox.html")
         self.assertEqual(paden.VAULT, HIER.parent / "vault")
 
     def test_buurscripts_staan_naast_paden(self):
@@ -55,7 +56,7 @@ class GeenSpoorVanEenMachine(unittest.TestCase):
 
     def test_geen_vast_pad_adres_of_bibliotheeknummer(self):
         treffers = []
-        for pad in sorted(HIER.glob("*.py")):
+        for pad in sorted([*HIER.glob("*.py"), *(HIER.parent / "compartimenten").glob("*.py"), *(HIER.parent / "tests").glob("*.py")]):
             tekst = pad.read_text(encoding="utf-8")
             for patroon in self.PATRONEN:
                 for m in re.finditer(patroon, tekst):

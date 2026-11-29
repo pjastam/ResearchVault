@@ -10,7 +10,7 @@ Stappen:
 5. Zotero: cleaned transcript toevoegen als note (tag: _transcript)
 
 Gebruik:
-    python3 .claude/attach-transcript.py \
+    python3 bin/attach-transcript.py \
         --item-key ITEMKEY \
         [--url "https://youtube.com/watch?v=VIDEO_ID"] \
         [--model qwen3.5:9b]
@@ -41,7 +41,6 @@ import paden
 # ── Padconfiguratie ───────────────────────────────────────────────────────────
 
 VAULT_ROOT           = Path(__file__).resolve().parent.parent
-CLAUDE_DIR           = VAULT_ROOT / ".claude"
 TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 TRANSCRIPTS_DIR      = Path.home() / "Zotero" / "Transcripts"
 INBOX_DIR            = VAULT_ROOT / "vault" / ".cache"

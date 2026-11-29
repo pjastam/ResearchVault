@@ -8,7 +8,7 @@ de concepten extraheert. Evoluerend denken = VERVANGEN: her-promoteer met dezelf
 → hetzelfde bestand wordt overschreven → olw her-ingest en vervangt de oude concepten.
 
 Gebruik:
-    python3 .claude/promote-to-raw.py --note PAD [--slug SLUG] [--title TITEL]
+    python3 bin/promote-to-raw.py --note PAD [--slug SLUG] [--title TITEL]
                                       [--tags a,b] [--no-ingest]
 
 Output (stdout, JSON):

@@ -13,7 +13,7 @@ Schrijft alles als canonical bundle naar vault/raw/{citekey}__{itemKey}.md.
 Geen LLM betrokken: puur format-conversie van Zotero-data naar Markdown.
 
 Gebruik:
-    python3 .claude/build-zotero-bundle.py --item-key ITEMKEY
+    python3 bin/build-zotero-bundle.py --item-key ITEMKEY
 
 Output (stdout, JSON):
     {"status": "ok", "path": "vault/raw/{citekey}__{itemKey}.md"}
@@ -35,7 +35,7 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-# zotero_api.py zit in dezelfde .claude/-map als dit script → op sys.path zetten
+# zotero_api.py zit in dezelfde map als dit script → op sys.path zetten
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from zotero_api import zotero_request  # noqa: E402
 
@@ -44,7 +44,6 @@ from zotero_api import zotero_request  # noqa: E402
 VAULT_ROOT  = Path(__file__).resolve().parent.parent
 import paden  # noqa: E402
 
-CLAUDE_DIR  = VAULT_ROOT / ".claude"
 PYTHON      = paden.PYTHON
 FETCH_SCRIPT      = paden.CODE / "fetch-fulltext.py"
 RAW_DIR           = VAULT_ROOT / "vault" / "raw"

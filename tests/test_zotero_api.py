@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 # Een gezette sleutel laat zotero_api de dotenv-import overslaan (zie test_enrich_inbox.py).
 os.environ.setdefault("ZOTERO_API_KEY", "test-geen-echte-sleutel")
 import zotero_api  # noqa: E402

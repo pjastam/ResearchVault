@@ -7,27 +7,27 @@ De samenvatting wordt naar een lokaal bestand geschreven; alleen het pad wordt
 teruggegeven. Geen afgeleide tekst bereikt Claude Code als tool-output.
 
 Gebruik (paper met abstract — geen modelaanroep):
-    python3 .claude/summarize_item.py \\
+    python3 bin/summarize_item.py \\
         --item-key ITEMKEY \\
         --type paper \\
         --title "Titel" \\
         --abstract "Abstract-tekst..."
 
 Gebruik (paper zonder abstract):
-    python3 .claude/summarize_item.py \\
+    python3 bin/summarize_item.py \\
         --item-key ITEMKEY \\
         --type paper \\
         --title "Titel" --authors "Achternaam, V." --year 2024
 
 Gebruik (YouTube — video_id uit YouTube-URL):
-    python3 .claude/summarize_item.py \\
+    python3 bin/summarize_item.py \\
         --item-key ITEMKEY \\
         --type youtube \\
         --title "Videotitel" \\
         --cache-id VIDEO_ID
 
 Gebruik (podcast — episode_id = MD5-hash van aflevering-URL):
-    python3 .claude/summarize_item.py \\
+    python3 bin/summarize_item.py \\
         --item-key ITEMKEY \\
         --type podcast \\
         --title "Afleveringstitel" \\
@@ -55,7 +55,6 @@ import paden
 # ── Padconfiguratie ───────────────────────────────────────────────────────────
 
 VAULT_ROOT        = Path(__file__).resolve().parent.parent   # ResearchVault/
-CLAUDE_DIR        = VAULT_ROOT / ".claude"
 INBOX_DIR         = VAULT_ROOT / "vault" / ".cache"
 TRANSCRIPT_CACHE  = paden.TRANSCRIPT_CACHE
 PYTHON            = paden.PYTHON

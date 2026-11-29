@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 
 def _laad():
-    pad = Path(__file__).resolve().parent / "inbox-drain.py"
+    pad = Path(__file__).resolve().parent.parent / "bin" / "inbox-drain.py"
     spec = importlib.util.spec_from_file_location("inbox_drain", pad)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
