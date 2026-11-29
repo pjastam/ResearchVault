@@ -240,25 +240,18 @@ def _schrijf_atomair(pad: Path, data) -> None:
 
 
 def _push(titel: str, bericht: str) -> None:
-    """HA-push. Geen titels of sleutels in het bericht: het verlaat de machine."""
-    env = dict(os.environ)
-    env_file = Path.home() / "bin" / ".researchvault-env"
-    if env_file.exists():
-        for regel in env_file.read_text().splitlines():
-            naam, _, waarde = regel.strip().removeprefix("export ").partition("=")
-            if naam in ("HA_URL", "HA_TOKEN", "HA_NOTIFY_TARGET"):
-                env.setdefault(naam, waarde.strip().strip('"').strip("'"))
-    if not all(env.get(k) for k in ("HA_URL", "HA_TOKEN", "HA_NOTIFY_TARGET")):
-        _log("push overgeslagen: HA-gegevens ontbreken")
+    """Melding via de opdracht in RESEARCHVAULT_NOTIFY (krijgt titel en bericht als twee argumenten).
+    Geen titels of sleutels in het bericht: het verlaat de machine."""
+    opdracht = paden.instelling("RESEARCHVAULT_NOTIFY")
+    if not opdracht:
+        _log(f"melding (RESEARCHVAULT_NOTIFY niet gezet): {titel} | {bericht}")
         return
-    req = urllib.request.Request(
-        f"{env['HA_URL']}/api/services/notify/{env['HA_NOTIFY_TARGET']}",
-        data=json.dumps({"title": titel, "message": bericht}).encode(),
-        headers={"Authorization": f"Bearer {env['HA_TOKEN']}", "Content-Type": "application/json"})
     try:
-        urllib.request.urlopen(req, timeout=10).close()
+        rc = subprocess.run([opdracht, titel, bericht], timeout=30).returncode
+        if rc:
+            _log(f"melding mislukt: exit {rc}")
     except Exception as exc:   # een mislukte melding mag de verwerking niet stoppen
-        _log(f"push mislukt: {type(exc).__name__}")
+        _log(f"melding mislukt: {type(exc).__name__}")
 
 
 # ── Verwerker ─────────────────────────────────────────────────────────────────

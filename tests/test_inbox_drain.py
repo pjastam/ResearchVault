@@ -11,6 +11,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -398,6 +399,29 @@ class TestGecachteAudio(unittest.TestCase):
         # Een paper met een URL mag nooit een treffer geven.
         self._schrijf_cache(self.OMNY, audio_url="https://traffic.omny.fm/d/clips/x.mp3")
         self.assertFalse(drain._heeft_gecachete_audio("https://doi.org/10.1234/abcd"))
+
+
+class TestMelding(unittest.TestCase):
+    def test_start_de_ingestelde_opdracht_met_titel_en_bericht(self):
+        with mock.patch.object(drain.paden, "instelling", return_value="/pad/meld"), \
+             mock.patch.object(drain.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            drain._push("T", "B")
+        self.assertEqual(run.call_args.args[0], ["/pad/meld", "T", "B"])
+
+    def test_zonder_instelling_een_logregel_en_geen_opdracht(self):
+        with mock.patch.object(drain.paden, "instelling", return_value=""), \
+             mock.patch.object(drain.subprocess, "run") as run, \
+             mock.patch.object(drain, "_log") as log:
+            drain._push("T", "B")
+        run.assert_not_called()
+        self.assertIn("T | B", log.call_args.args[0])
+
+    def test_een_kapotte_opdracht_stopt_de_verwerking_niet(self):
+        with mock.patch.object(drain.paden, "instelling", return_value="/bestaat/niet"), \
+             mock.patch.object(drain, "_log") as log:
+            drain._push("T", "B")
+        self.assertIn("melding mislukt", log.call_args.args[0])
 
 
 if __name__ == "__main__":
