@@ -3,21 +3,28 @@
 
     pipeline.py intake   update-db -> score snapshot -> inbox queue -> enrich -> score feeds
     pipeline.py learn    the learning loop (run it after your feed reader has fetched)
+    pipeline.py check    report what is missing on this machine; reads only, changes nothing
+
+Add --dry-run to intake or learn to print the commands without running them.
 
 A failing step is a warning, never a stop. Exit code: 3 when feed scoring returned 3
 (score log missing or empty, the feeds are frozen), otherwise 0. Standard library only.
 The log lines are Dutch on purpose: existing log checks match on them.
 """
 
+import shlex
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+import feedreader_embed
 import paden
 
 CODE = Path(__file__).resolve().parent
 AFGEKAPT = 143   # same code a SIGTERM gives in a shell, so the log reads as before
+DROOG = False    # --dry-run: print each command, start nothing
 
 
 def log(tekst: str) -> None:
@@ -26,6 +33,9 @@ def log(tekst: str) -> None:
 
 def stap(opdracht: list, limiet: float | None = None) -> int:
     """Run one step; its output goes straight to ours. Returns the exit code."""
+    if DROOG:
+        print("  would run: " + shlex.join(str(o) for o in opdracht), flush=True)
+        return 0
     try:
         return subprocess.run([str(o) for o in opdracht], timeout=limiet).returncode
     except subprocess.TimeoutExpired:
@@ -42,6 +52,8 @@ def update_db(opdracht: list | None = None, uit=None) -> tuple[int, str]:
     each of them into a new line in the log.
     """
     opdracht = opdracht or [paden.PYTHON, "-m", "zotero_mcp.cli", "update-db", "--fulltext"]
+    if DROOG:
+        return stap(opdracht), ""
     uit = uit or sys.stdout.buffer
     stukken = []
     try:
@@ -75,7 +87,7 @@ def intake() -> int:
 
     log("--- 1/6: zotero update-db ---")
     melding = oordeel_update_db(*update_db())
-    if melding:
+    if melding and not DROOG:   # a dry run has no summary to judge
         log(melding)
     log("--- zotero update-db klaar ---")
 
@@ -110,11 +122,62 @@ def learn() -> int:
     return 0
 
 
+def check() -> int:
+    """Say what is missing for the chain, and nothing else. Exit 1 when a required part is missing."""
+    py = paden.PYTHON
+    ontbreekt = []   # (required, text)
+
+    if not py.exists():
+        ontbreekt.append((True, f"Python of zotero-mcp not found at {py} "
+                                "(install: uv tool install zotero-mcp-server, or set ZOTERO_PYTHON)"))
+    for pakket, vereist, waarvoor in (("feedparser", True, "fetching feeds"),
+                                      ("chromadb", True, "reading the search index"),
+                                      ("numpy", True, "scoring"),
+                                      ("youtube_transcript_api", False, "YouTube transcripts"),
+                                      ("trafilatura", False, "clean text from web snapshots")):
+        if py.exists() and stap_stil([py, "-c", f"import {pakket}"]):
+            ontbreekt.append((vereist, f"package {pakket} is not installed in that Python ({waarvoor})"))
+    if not paden.FEEDS_FILE.exists():
+        ontbreekt.append((True, f"no feed list at {paden.FEEDS_FILE} "
+                                "(copy feedreader-list.example.txt there and add your own feeds)"))
+    try:
+        feedreader_embed.lees_model_uit_config()
+    except feedreader_embed.EmbedderConfigFout as fout:
+        ontbreekt.append((True, f"zotero-mcp has no Ollama embedding model configured: {fout}"))
+    try:
+        urllib.request.urlopen("http://localhost:11434/api/tags", timeout=2).close()
+    except OSError:
+        ontbreekt.append((False, "Ollama does not answer on http://localhost:11434 (start it before a run)"))
+    for naam, waarvoor in (("RESEARCHVAULT_CONTACT", "without it Unpaywall is skipped"),
+                           ("RESEARCHVAULT_NOTIFY", "without it alerts only go to the log"),
+                           ("RESEARCHVAULT_EZPROXY", "without it no library-access link is added"),
+                           ("FRESHRSS_URL", "without it the learning loop uses the Zotero signal only")):
+        if not paden.instelling(naam):
+            ontbreekt.append((False, f"{naam} is not set ({waarvoor})"))
+
+    for vereist, tekst in ontbreekt:
+        print(("MISSING   " if vereist else "optional  ") + tekst)
+    aantal = sum(v for v, _ in ontbreekt)
+    print(f"{aantal} required part(s) missing." if aantal else "All required parts are present.")
+    return 1 if aantal else 0
+
+
+def stap_stil(opdracht: list) -> int:
+    """Exit code of a command, its output discarded; 127 when it cannot start."""
+    try:
+        return subprocess.run([str(o) for o in opdracht], capture_output=True, timeout=60).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 127
+
+
 def main(argv: list) -> int:
-    opdrachten = {"intake": intake, "learn": learn}
-    if len(argv) != 2 or argv[1] not in opdrachten:
-        print("usage: pipeline.py {intake|learn}", file=sys.stderr)
+    global DROOG
+    opdrachten = {"intake": intake, "learn": learn, "check": check}
+    droog = argv[2:] == ["--dry-run"]
+    if len(argv) < 2 or argv[1] not in opdrachten or (argv[2:] and not droog) or (droog and argv[1] == "check"):
+        print("usage: pipeline.py {intake|learn} [--dry-run] | pipeline.py check", file=sys.stderr)
         return 2
+    DROOG = droog
     return opdrachten[argv[1]]()
 
 

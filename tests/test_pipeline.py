@@ -102,5 +102,51 @@ class Tijdslimiet(unittest.TestCase):
             self.assertEqual(pipeline.main(["pipeline.py", "x"]), 2)
 
 
+class Droogloop(unittest.TestCase):
+    def test_toont_de_vijf_stappen_en_start_niets(self):
+        uit = io.StringIO()
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=AssertionError("gestart")), \
+             mock.patch.object(pipeline.subprocess, "Popen", side_effect=AssertionError("gestart")), \
+             mock.patch.object(pipeline, "DROOG", True), contextlib.redirect_stdout(uit):
+            rc = pipeline.intake()
+        zou = [r for r in uit.getvalue().splitlines() if r.startswith("  would run: ")]
+        self.assertEqual((rc, len(zou)), (0, 5))
+        self.assertIn("update-db --fulltext", zou[0])
+        self.assertIn("feedreader-score.py", zou[4])
+        self.assertNotIn("WAARSCHUWING", uit.getvalue())
+
+    def test_vlag_alleen_bij_intake_en_learn(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(pipeline.main(["pipeline.py", "check", "--dry-run"]), 2)
+            self.assertEqual(pipeline.main(["pipeline.py", "intake", "--nep"]), 2)
+
+
+class Installatiecontrole(unittest.TestCase):
+    def controle(self, python, feeds, instellingen=None, model=None):
+        uit = io.StringIO()
+        with mock.patch.object(pipeline.paden, "PYTHON", Path(python)), \
+             mock.patch.object(pipeline.paden, "FEEDS_FILE", Path(feeds)), \
+             mock.patch.object(pipeline.paden, "instelling", lambda n: (instellingen or {}).get(n, "")), \
+             mock.patch.object(pipeline.feedreader_embed, "lees_model_uit_config", model or (lambda: "m")), \
+             mock.patch.object(pipeline.urllib.request, "urlopen", side_effect=OSError), \
+             contextlib.redirect_stdout(uit):
+            return pipeline.check(), uit.getvalue().splitlines()
+
+    def test_lege_machine_noemt_alleen_wat_ontbreekt(self):
+        def geen_model():
+            raise pipeline.feedreader_embed.EmbedderConfigFout("geen configuratie")
+        rc, regels = self.controle("/nergens/python3", "/nergens/feeds.txt", model=geen_model)
+        vereist = [r for r in regels if r.startswith("MISSING")]
+        self.assertEqual((rc, len(vereist), regels[-1]), (1, 3, "3 required part(s) missing."))
+        self.assertTrue(all(r.startswith(("MISSING", "optional")) for r in regels[:-1]))
+
+    def test_alles_aanwezig_geeft_nul(self):
+        # deze Python heeft de pakketten niet; ontbrekende vereiste pakketten moeten dan wel tellen
+        rc, regels = self.controle(sys.executable, __file__)
+        ontbrekend = [r for r in regels if r.startswith("MISSING")]
+        self.assertTrue(all("package " in r for r in ontbrekend))
+        self.assertEqual(rc, 1 if ontbrekend else 0)
+
+
 if __name__ == "__main__":
     unittest.main()
