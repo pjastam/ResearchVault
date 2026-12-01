@@ -49,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 from feedreader_core import splits_uitval  # noqa: E402
 from feedreader_fetch import fetch_feed  # noqa: E402
 
-YT = "https://www.youtube.com/feeds/videos.xml?channel_id=UCrDwWp7EBBv4NwvScIpBDOA"
+YT = "https://www.youtube.com/feeds/videos.xml?channel_id=UCvoorbeeldkanaal0000000"
 WEB = "https://www.nrc.nl/rss/"
 
 VROEG = datetime(2026, 9, 12, 7, 15, 0)   # in het venster

@@ -431,7 +431,7 @@ class TestRun(unittest.TestCase):
 
     def test_non_owner_skips_chmod_and_still_runs(self):
         """feedreader-server draait als _feedreader en schrijft via een ACL in de logmap
-        van pietstam; chmod mag alleen de eigenaar en gaf daar EPERM (25 okt 2026)."""
+        van de eigenaar; chmod mag alleen de eigenaar en gaf daar EPERM (25 okt 2026)."""
         from unittest import mock
         with tempfile.TemporaryDirectory() as t:
             v = make_vault(t)

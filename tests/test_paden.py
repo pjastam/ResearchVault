@@ -55,7 +55,7 @@ class Instellingen(unittest.TestCase):
 
 class GeenSpoorVanEenMachine(unittest.TestCase):
     # De patronen staan gesplitst, anders vindt de toets zichzelf.
-    PATRONEN = [r"/Users/" + r"[a-z]", r"@" + r"pietstam\.nl", r"\b24" + r"775\b",
+    PATRONEN = [r"/Users/" + r"[a-z]", r"@piet" + r"stam\.nl", r"\b24" + r"775\b",
                 # sinds stap 4: geen collectienummer, wachtrij in /tmp of adres van één universiteit
                 r"INBOX_ID\s*=\s*" + r"\d", r"/tmp/feedreader-" + r"star", r"idm\.oclc" + r"\.org"]
 

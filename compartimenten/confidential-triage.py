@@ -80,8 +80,8 @@ def _now_iso() -> str:
 def load_seeds(path: Path) -> dict[str, list[str]]:
     """Leest de TOML-seed-config: één tabel per organisatie met een `terms`-lijst.
 
-        [Talma]
-        terms = ["Talma", "Talma Instituut", "Prikkels in de Zorg"]
+        [Voorbeeld]
+        terms = ["Voorbeeld BV", "Stichting Voorbeeld", "Project Zonnebloem"]
     """
     if not path.is_file():
         _error(f"seed-config niet gevonden: {path}. Kopieer het sjabloon en vul termen in.")

@@ -9,7 +9,8 @@
 #   (d) no trace of the author's machine is left in the tracked files
 #
 # usage: tests/eindtoets.sh [traces-file [own-feed-list]]
-#   traces-file    your own search terms, one per line: <name><TAB><extended regex>; '#' starts a comment
+#   traces-file    your own search terms, one per line: <name><TAB><extended regex>[<TAB><regex of paths where
+#                  the term is allowed, e.g. LICENSE>]; '#' starts a comment
 #   own-feed-list  your private feed list; none of its URLs may occur in the clone
 #   PYTHON=...     the Python to use (3.10 or newer); default python3
 #
@@ -51,21 +52,21 @@ oordeel c $? "dry run: exit $rc, $stappen command(s) shown"
 
 # (d) traces: general patterns, then the caller's own
 treffers=0
-zoek() {  # zoek <name> <regex> [grep flag]
+zoek() {  # zoek <name> <regex> [grep flag] [regex of allowed paths]
   local n
-  n=$(git grep -n -I ${3:-} -E -e "$2" -- . ':!tests/eindtoets.sh' | grep -v -E "$VRIJ" | cut -d: -f1,2 | sed "s/^/      $1  /" | tee -a "$TMP/d.uit" | wc -l)
+  n=$(git grep -n -I ${3:-} -E -e "$2" -- . ':!tests/eindtoets.sh' | grep -v -E "$VRIJ" | grep -v -E "^(${4:-\$^}):" | cut -d: -f1,2 | sed "s/^/      $1  /" | tee -a "$TMP/d.uit" | wc -l)
   treffers=$((treffers + n))
 }
 # placeholders and public addresses that are not a trace
-VRIJ='@example\.(org|com)|noreply@|git@github\.com|/Users/(you|yourname|username)\b'
+VRIJ='@(example\.(org|com)|voorbeeld\.nl)|noreply@|git@github\.com|/Users/(you|yourname|username)\b'
 zoek home-path   '/Users/[a-z]'
 zoek e-mail      '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}'
 zoek tailnet-ip  '\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
 zoek tailnet     '[a-z0-9-]+\.ts\.net'
 if [ -n "$SPOREN" ]; then
-  while IFS=$'\t' read -r naam re; do
+  while IFS=$'\t' read -r naam re toegestaan; do
     case "$naam" in ''|'#'*) continue ;; esac
-    zoek "$naam" "$re" -i
+    zoek "$naam" "$re" -i "$toegestaan"
   done <"$SPOREN"
 fi
 eigen=0

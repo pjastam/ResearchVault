@@ -84,7 +84,7 @@
 ### 🐛 Bugfixes
 
 - `freshrss_utils.py`: `load_freshrss_creds()` las alleen `export VAR=`-regels — nu ook `VAR=waarde` zonder export-prefix
-- `FRESHRSS_HA_URL` in `.researchvault-env` gecorrigeerd van `http://100.113.121.73:8080` naar `http://100.113.121.73:8080/api` (GReader-pad vereist `/api`-prefix vóór `/greader.php/...`)
+- `FRESHRSS_HA_URL` in `.researchvault-env` gecorrigeerd van `http://<HA-TAILNET-IP>:8080` naar `http://<HA-TAILNET-IP>:8080/api` (GReader-pad vereist `/api`-prefix vóór `/greader.php/...`)
 
 ---
 
