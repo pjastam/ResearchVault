@@ -19,7 +19,6 @@ Configuratie (pas aan indien nodig):
     LOG_FILE        — pad naar het score-logboek (score_log.jsonl)
     CHROMA_PATH     — pad naar ChromaDB directory
     ZOTERO_SQLITE   — pad naar Zotero SQLite database
-    INBOX_ID        — collectionID van _inbox in Zotero
     WEIGHT_*        — gewichten voor het voorkeursprofiel
 """
 
@@ -70,7 +69,7 @@ from feedreader_core import (
     make_item_summary,
     splits_uitval,
 )
-from zotero_utils import make_sqlite_copy, get_library_keys_with_weights
+from zotero_utils import make_sqlite_copy, get_library_keys_with_weights, inbox_collectie_id
 
 # optionele afhankelijkheid — transcript-verrijking werkt alleen als dit pakket geïnstalleerd is
 try:
@@ -90,10 +89,9 @@ SCRIPT_DIR    = Path(__file__).parent
 FEEDS_FILE    = paden.FEEDS_FILE
 SERVE_DIR     = Path.home() / ".local" / "share" / "feedreader-serve"
 LOG_FILE      = paden.SCORE_LOG
-STAR_QUEUE    = Path("/tmp/feedreader-star-queue.txt")
+STAR_QUEUE    = paden.STAR_QUEUE
 CHROMA_PATH   = Path.home() / ".config" / "zotero-mcp" / "chroma_db"
 ZOTERO_SQLITE = Path.home() / "Zotero" / "zotero.sqlite"
-INBOX_ID      = 333
 
 
 def _public_base_url() -> str:
@@ -907,8 +905,7 @@ def main():
 
     # 1. Feeds laden
     if not FEEDS_FILE.exists():
-        print(f"❌  {FEEDS_FILE} niet gevonden.")
-        return
+        sys.exit(f"{FEEDS_FILE} niet gevonden — kopieer feedreader-list.example.txt uit de repo naar die plek en zet er je eigen feeds in.")
     feed_urls = load_feeds(FEEDS_FILE)
     if not feed_urls:
         print("⚠️  Geen feed-URLs gevonden in feedreader-list.txt.")
@@ -924,7 +921,7 @@ def main():
     tmp_db = make_sqlite_copy(ZOTERO_SQLITE)
     conn = sqlite3.connect(tmp_db)
     try:
-        lib_weights = get_library_keys_with_weights(conn, INBOX_ID)
+        lib_weights = get_library_keys_with_weights(conn, inbox_collectie_id(conn))
     finally:
         conn.close()
         os.unlink(tmp_db)

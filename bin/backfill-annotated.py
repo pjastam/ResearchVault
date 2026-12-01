@@ -45,11 +45,10 @@ RAW_DIR = VAULT_ROOT / "vault" / "raw"
 BUILD_SCRIPT = CLAUDE_DIR / "build-zotero-bundle.py"
 
 sys.path.insert(0, str(CLAUDE_DIR))
-from zotero_utils import make_sqlite_copy, get_library_keys_with_weights  # noqa: E402
+from zotero_utils import make_sqlite_copy, get_library_keys_with_weights, inbox_collectie_id  # noqa: E402
 from feedreader_core import WEIGHT_DEFAULT  # noqa: E402
 
 ZOTERO_SQLITE = Path.home() / "Zotero" / "zotero.sqlite"
-INBOX_ID = 333
 
 
 def annotated_keys() -> list[str]:
@@ -57,7 +56,7 @@ def annotated_keys() -> list[str]:
     tmp = make_sqlite_copy(ZOTERO_SQLITE)
     try:
         conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
-        weights = get_library_keys_with_weights(conn, INBOX_ID)
+        weights = get_library_keys_with_weights(conn, inbox_collectie_id(conn))
         conn.close()
     finally:
         Path(tmp).unlink(missing_ok=True)

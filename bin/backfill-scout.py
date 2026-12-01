@@ -164,7 +164,7 @@ def build_profile(fr):
     tmp_db = fr.make_sqlite_copy(fr.ZOTERO_SQLITE)
     conn = sqlite3.connect(tmp_db)
     try:
-        lib_weights = fr.get_library_keys_with_weights(conn, fr.INBOX_ID)
+        lib_weights = fr.get_library_keys_with_weights(conn, fr.inbox_collectie_id(conn))
     finally:
         conn.close()
         os.unlink(tmp_db)
@@ -454,6 +454,9 @@ def main() -> None:
     log(f"📡 backfill-scout — {args.source}: {args.target}")
     fr = load_feedreader()
 
+    if not fr.FEEDS_FILE.exists():
+        die(f"{fr.FEEDS_FILE} niet gevonden — kopieer feedreader-list.example.txt uit de repo naar die plek "
+            "en zet er je eigen feeds in.")
     lines = parse_feed_lines(fr.FEEDS_FILE)
     matches = match_target(args.source, args.target, lines, fr)
     if not matches:

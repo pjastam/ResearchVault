@@ -20,6 +20,7 @@ class Standaardplekken(unittest.TestCase):
         self.assertEqual(paden.DATA, HIER.parent / ".claude")
         self.assertEqual(paden.SCORE_LOG, HIER.parent / ".claude" / "score_log.jsonl")
         self.assertEqual(paden.GO_QUEUE.name, "go_queue.jsonl")
+        self.assertEqual(paden.STAR_QUEUE, HIER.parent / ".claude" / "star_queue.txt")
         self.assertEqual(paden.INBOX_HTML, HIER / "inbox.html")
         self.assertEqual(paden.VAULT, HIER.parent / "vault")
 
@@ -52,7 +53,9 @@ class Instellingen(unittest.TestCase):
 
 class GeenSpoorVanEenMachine(unittest.TestCase):
     # De patronen staan gesplitst, anders vindt de toets zichzelf.
-    PATRONEN = [r"/Users/" + r"[a-z]", r"@" + r"pietstam\.nl", r"\b24" + r"775\b"]
+    PATRONEN = [r"/Users/" + r"[a-z]", r"@" + r"pietstam\.nl", r"\b24" + r"775\b",
+                # sinds stap 4: geen collectienummer, wachtrij in /tmp of adres van één universiteit
+                r"INBOX_ID\s*=\s*" + r"\d", r"/tmp/feedreader-" + r"star", r"idm\.oclc" + r"\.org"]
 
     def test_geen_vast_pad_adres_of_bibliotheeknummer(self):
         treffers = []

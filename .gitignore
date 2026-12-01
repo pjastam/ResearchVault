@@ -20,6 +20,7 @@
 .claude/go_queue.held.jsonl
 .claude/inbox-removals.jsonl
 .claude/read_queue.jsonl
+.claude/star_queue.txt
 .claude/transcript_cache/
 .claude/article_cache/
 

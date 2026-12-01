@@ -88,6 +88,20 @@ def make_sqlite_copy(source: Path) -> Path:
     raise RuntimeError(f"geen leesbare kopie van {source} en ook niet van {bak}")
 
 
+INBOX_NAAM = "_inbox"
+
+
+def inbox_collectie_id(conn: sqlite3.Connection) -> int:
+    """Het collectionID van `_inbox` in de eigen bibliotheek. Stopt als die er niet precies één keer is:
+    met een geraden collectie zou het voorkeursprofiel stil de verkeerde items uitsluiten."""
+    ids = [r[0] for r in conn.execute(
+        "SELECT collectionID FROM collections WHERE collectionName = ? AND libraryID = 1", (INBOX_NAAM,))]
+    if len(ids) != 1:
+        sys.exit(f"Zotero-collectie '{INBOX_NAAM}' komt {len(ids)} keer voor in je bibliotheek; "
+                 "er moet er precies één zijn (maak hem aan, of hernoem de dubbele).")
+    return ids[0]
+
+
 def get_library_keys_with_weights(
     conn: sqlite3.Connection,
     inbox_id: int,

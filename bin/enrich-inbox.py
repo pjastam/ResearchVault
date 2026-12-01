@@ -4,7 +4,7 @@ enrich-inbox.py — Verrijkt Zotero _inbox-items die via iOS zijn gedeeld.
 
 Verrijkt items zonder tag '_enriched' met:
 1. Metadata: CrossRef (DOI-items) of Open Graph tags (webartikelen)
-2. PDF-bijlage via Unpaywall (open access), of VU EZProxy-URL in extra (paywall)
+2. PDF-bijlage via Unpaywall (open access), of een link via de toegangsdienst van je bibliotheek in extra (paywall)
 3. HTML-snapshot als linked_file bijlage (webartikelen zonder DOI)
 
 Output (stdout): JSON-summary {"status","enriched","skipped","errors"}
@@ -46,7 +46,16 @@ PUBLICATION_FIELD: dict = {
 # Contactadres voor Crossref en Unpaywall: RESEARCHVAULT_CONTACT (zie paden.py). Unpaywall eist er een.
 CROSSREF_API = "https://api.crossref.org/works/{}" + (f"?mailto={paden.CONTACT}" if paden.CONTACT else "")
 UNPAYWALL_API = "https://api.unpaywall.org/v2/{}?email=" + paden.CONTACT
-VU_EZPROXY_PREFIX = "https://vu-nl.idm.oclc.org/login?url="
+# Voorvoegsel van de toegangsdienst (EZproxy) van je bibliotheek: RESEARCHVAULT_EZPROXY. Leeg = geen link.
+EZPROXY = paden.instelling("RESEARCHVAULT_EZPROXY")
+
+
+def met_ezproxy(extra: str, doi: str, prefix: str = EZPROXY) -> str:
+    """`extra` met een toegangslink erbij. Ongewijzigd zonder instelling, of als er al een link staat
+    (ook onder het oude label 'VU EZProxy:')."""
+    if not prefix or "EZProxy:" in extra:
+        return extra
+    return (extra + f"\nEZProxy: {prefix}https://doi.org/{doi}").strip()
 
 PAPERS_DIR = Path.home() / "Zotero" / "Papers"
 SNAPSHOTS_DIR = Path.home() / "Zotero" / "Snapshots"
@@ -345,10 +354,8 @@ def enrich_item(item: dict) -> dict:
 
         if ezproxy_needed and doi:
             extra = current_data.get("extra", "")
-            if "VU EZProxy:" not in extra:
-                update["extra"] = (
-                    extra + f"\nVU EZProxy: {VU_EZPROXY_PREFIX}https://doi.org/{doi}"
-                ).strip()
+            if (nieuw := met_ezproxy(extra, doi)) != extra:
+                update["extra"] = nieuw
 
         if shownotes_text and not update.get("abstractNote") \
                 and not current_data.get("abstractNote", "").strip():

@@ -12,7 +12,6 @@ Gebruik:
 Configuratie:
     LOG_FILE        — pad naar score_log.jsonl
     ZOTERO_SQLITE   — pad naar Zotero SQLite database
-    INBOX_ID        — collectionID van _inbox in Zotero
     LABEL_AFTER_DAYS — na hoeveel dagen een niet-gematch item als 'false' wordt gelabeld
     MIN_POSITIVES   — minimum aantal positieven voor een drempeladvies
 """
@@ -50,9 +49,8 @@ import paden
 
 LOG_FILE        = paden.SCORE_LOG
 SKIP_QUEUE      = paden.SKIP_QUEUE
-STAR_QUEUE      = Path("/tmp/feedreader-star-queue.txt")
+STAR_QUEUE      = paden.STAR_QUEUE
 ZOTERO_SQLITE   = Path.home() / "Zotero" / "zotero.sqlite"
-INBOX_ID        = 333
 LABEL_AFTER_DAYS     = 3  # items ouder dan N dagen zonder match krijgen added_to_zotero: false
 NNW_READ_LABEL_AFTER_DAYS = 1  # gelezen in NNW maar niet in Zotero → na 1 dag negatief labelen
 MIN_POSITIVES    = 30  # minimum positieven voor drempeladvies

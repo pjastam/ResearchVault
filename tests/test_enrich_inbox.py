@@ -88,5 +88,21 @@ class TestSystematischeFout(unittest.TestCase):
         self.assertIsNone(ei.systematische_fout(12, []))
 
 
+
+class TestEzproxy(unittest.TestCase):
+    P = "https://proxy.example.org/login?url="
+
+    def test_link_met_neutraal_label(self):
+        self.assertEqual(ei.met_ezproxy("DOI: x", "10.1/a", self.P),
+                         "DOI: x\nEZProxy: https://proxy.example.org/login?url=https://doi.org/10.1/a")
+
+    def test_zonder_instelling_geen_link(self):
+        self.assertEqual(ei.met_ezproxy("DOI: x", "10.1/a", ""), "DOI: x")
+
+    def test_bestaande_link_ook_onder_het_oude_label_blijft_enkel(self):
+        for extra in ("EZProxy: https://a", "VU EZProxy: https://a"):
+            self.assertEqual(ei.met_ezproxy(extra, "10.1/a", self.P), extra)
+
+
 if __name__ == "__main__":
     unittest.main()

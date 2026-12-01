@@ -19,7 +19,6 @@ Configuratie (pas aan indien nodig):
     ZOTERO_SQLITE   — pad naar Zotero SQLite database
     CHROMA_PATH     — pad naar ChromaDB directory
     VAULT_LIT_PATH  — pad naar literature/ map in Obsidian vault
-    INBOX_ID        — collectionID van _inbox in Zotero (standaard 333)
 """
 
 import argparse
@@ -34,13 +33,12 @@ import chromadb
 import numpy as np
 
 from feedreader_core import cosine_similarity, compute_weighted_profile
-from zotero_utils import make_sqlite_copy, get_library_keys_with_weights
+from zotero_utils import make_sqlite_copy, get_library_keys_with_weights, inbox_collectie_id
 
 # ── Configuratie ──────────────────────────────────────────────────────────────
 
 ZOTERO_SQLITE  = Path.home() / "Zotero" / "zotero.sqlite"
 CHROMA_PATH    = Path.home() / ".config" / "zotero-mcp" / "chroma_db"
-INBOX_ID       = 333   # collectionID van _inbox — zie: SELECT collectionID, collectionName FROM collections
 
 # Score-drempels voor labels
 THRESHOLD_GREEN  = 70   # 🟢 Sterk match
@@ -215,7 +213,8 @@ def main():
         # 2. _inbox keys ophalen
         if not args.json:
             print("[2/5] _inbox items ophalen...")
-        inbox_keys = get_inbox_keys(conn, INBOX_ID)
+        inbox_id = inbox_collectie_id(conn)
+        inbox_keys = get_inbox_keys(conn, inbox_id)
         if not inbox_keys:
             if args.snapshot:
                 # Een lege _inbox is een geldige uitkomst, geen storing — dus wél
@@ -225,7 +224,7 @@ def main():
             elif args.json:
                 print(json.dumps([]))
             else:
-                print(f"✅  _inbox (ID {INBOX_ID}) is leeg — niets te scoren.")
+                print("✅  _inbox is leeg — niets te scoren.")
             return
         if not args.json:
             print(f"     {len(inbox_keys)} items gevonden in _inbox.")
@@ -233,7 +232,7 @@ def main():
         # 3. Bibliotheek-keys + gewichten ophalen
         if not args.json:
             print("[3/5] Voorkeursprofiel berekenen (bibliotheek buiten _inbox)...")
-        lib_weights = get_library_keys_with_weights(conn, INBOX_ID)
+        lib_weights = get_library_keys_with_weights(conn, inbox_id)
         if not args.json:
             print(f"     {len(lib_weights)} bibliotheekitems als voorkeursprofiel.")
 

@@ -25,7 +25,7 @@ sys.modules.setdefault("numpy", types.ModuleType("numpy"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 
 from feedreader_core import WEIGHT_ANNOTATIONS, WEIGHT_DEFAULT  # noqa: E402
-from zotero_utils import get_library_keys_with_weights, make_sqlite_copy  # noqa: E402
+from zotero_utils import get_library_keys_with_weights, inbox_collectie_id, make_sqlite_copy  # noqa: E402
 
 INBOX = 99
 
@@ -132,6 +132,28 @@ def _maak_db(pad: Path, *waarden: str) -> None:
     conn.executemany("INSERT INTO t VALUES (?)", [(w,) for w in waarden])
     conn.commit()
     conn.close()
+
+
+class TestInboxOpNaam(unittest.TestCase):
+    """Het collectienummer verschilt per bibliotheek; de naam `_inbox` niet."""
+
+    def _conn(self, *rijen):
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE collections (collectionID INTEGER, collectionName TEXT, libraryID INTEGER)")
+        conn.executemany("INSERT INTO collections VALUES (?, ?, ?)", rijen)
+        return conn
+
+    def test_nummer_van_de_eigen_inbox(self):
+        self.assertEqual(inbox_collectie_id(self._conn((7, "andere", 1), (42, "_inbox", 1))), 42)
+
+    def test_inbox_van_een_groepsbibliotheek_telt_niet(self):
+        self.assertEqual(inbox_collectie_id(self._conn((42, "_inbox", 1), (43, "_inbox", 2))), 42)
+
+    def test_geen_of_twee_stopt_met_uitleg(self):
+        for rijen in ([(7, "andere", 1)], [(42, "_inbox", 1), (44, "_inbox", 1)]):
+            with self.assertRaises(SystemExit) as fout:
+                inbox_collectie_id(self._conn(*rijen))
+            self.assertIn("precies één", str(fout.exception.code))
 
 
 class KopieTest(unittest.TestCase):

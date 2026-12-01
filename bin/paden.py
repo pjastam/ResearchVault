@@ -8,6 +8,8 @@ kwijtraakt, en staat er geen pad of gegeven van één bepaalde machine in de scr
 Instellingen (omgeving, of een regel NAAM=waarde in MACHINE_ENV):
     ZOTERO_PYTHON          — de Python van zotero-mcp, als die niet op de standaardplek staat
     RESEARCHVAULT_CONTACT  — e-mailadres dat Crossref en Unpaywall als afzender krijgen
+    RESEARCHVAULT_NOTIFY   — opdracht die een melding verstuurt (titel en bericht als argumenten)
+    RESEARCHVAULT_EZPROXY  — voorvoegsel van de toegangsdienst van je bibliotheek; leeg = geen link
 """
 
 import os
@@ -24,6 +26,7 @@ FEEDS_FILE       = DATA / "feedreader-list.txt"
 SCORE_LOG        = DATA / "score_log.jsonl"
 SKIP_QUEUE       = DATA / "skip_queue.jsonl"
 GO_QUEUE         = DATA / "go_queue.jsonl"
+STAR_QUEUE       = DATA / "star_queue.txt"   # kandidaten voor het auto-sterren, tussen score en learn
 INBOX_REMOVALS   = DATA / "inbox-removals.jsonl"
 BACKFILL_STATE   = DATA / "backfill_state.json"
 INBOX_HTML       = CODE / "inbox.html"   # een pagina, geen gegeven
