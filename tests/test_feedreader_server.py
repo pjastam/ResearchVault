@@ -234,7 +234,7 @@ class TestInboxAlleenTailnet(unittest.TestCase):
             self.assertFalse(srv.inbox_toegestaan(ip, via_loopback=False), ip)
 
     def test_tailnet_en_lan_mogen(self):
-        for ip in ("100.111.48.86", "192.168.178.20", "fd7a:115c:a1e0::1", "fe80::1%en0"):
+        for ip in ("100.64.0.1", "192.168.178.20", "fd7a:115c:a1e0::1", "fe80::1%en0"):
             self.assertTrue(srv.inbox_toegestaan(ip, via_loopback=False), ip)
 
     def test_onleesbaar_adres_wordt_geweigerd(self):

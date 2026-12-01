@@ -59,7 +59,7 @@ zoek() {  # zoek <name> <regex> [grep flag] [regex of allowed paths]
   treffers=$((treffers + n))
 }
 # placeholders and public addresses that are not a trace
-VRIJ='@(example\.(org|com)|voorbeeld\.nl)|noreply@|git@github\.com|/Users/(you|yourname|username)([^a-z]|$)'
+VRIJ='100\.64\.0\.1([^0-9]|$)|@(example\.(org|com)|voorbeeld\.nl)|noreply@|git@github\.com|/Users/(you|yourname|username)([^a-z]|$)'
 algemeen() {  # no \b here: git grep -E silently matches nothing with it
   zoek home-path   '/Users/[a-z]'
   zoek e-mail      '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}'
