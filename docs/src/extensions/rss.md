@@ -69,6 +69,10 @@ Create the HTTP server daemon in `/Library/LaunchDaemons/`:
 
 > **Note:** the daemon runs as root (no `UserName` key). The `HOME` environment variable must point to your user's home directory so that Python tools can find their configuration files. Without `HOME`, tools like `rclone` and `zotero-mcp` will fail to locate their config paths during headless runs.
 
+**Running the chain** — `bin/pipeline.py intake` runs the five intake steps in order (Zotero database update, inbox score snapshot, inbox queue, enrichment, feed scoring) and prints one log line per step. `bin/pipeline.py learn` runs the learning loop; run it after your feed reader has fetched the new feeds. A failing step is logged as a warning and the chain continues. You can call both from cron, launchd or by hand; a wrapper script is only needed for machine-specific extras.
+
+**Notifications** — set `RESEARCHVAULT_NOTIFY` to a command that takes a title and a message as its two arguments. Without it, notifications are written to the log.
+
 The nightly batch jobs run via `~/bin/nachtelijke-taken.sh`, called from a LaunchDaemon in `/Library/LaunchDaemons/`. Because it is a system-level daemon running as root, it fires at 06:00 even without an active user session — which is required when the Mac wakes from a scheduled `pmset` power-on. The script runs sequentially in 6 steps: Zotero DB update → feedreader-score → FreshRSS actualize → feedreader-learn → proton-backup → proton-mirror → shutdown. The FreshRSS actualize step runs immediately after feedreader-score so that FreshRSS fetches the freshly generated feeds before the Mac shuts down. Without this step, FreshRSS would not update until the next time the Mac is awake and the FreshRSS actualize is triggered again. See [Step 12c](#12c-freshrss--readunread-sync-across-devices) for how the actualize step differs between setup options.
 
 A second LaunchDaemon (`nl.<jouwnaam>.overdagtaken`) runs the same steps 1–4 (Zotero → feedreader-score → FreshRSS actualize → feedreader-learn) at 09:00, 12:00, 15:00, 18:00, and 21:00, keeping feeds fresh throughout the day. After the 21:00 run the Mac also shuts down — but only if no user is logged in at the console. If you have manually turned on the Mac and are logged in (even with the screen locked), shutdown is skipped and a message is logged. The check uses `stat -f%Su /dev/console`: if it returns anything other than `root`, a user session is active. If the Mac was off when a scheduled time passed, launchd fires the missed job **once** immediately at next boot — not once per missed interval. The remaining scheduled times then run normally.
@@ -347,13 +351,15 @@ Note that a Funnel endpoint is reachable from the public internet, not just from
 **FreshRSS actualize step in `nachtelijke-taken.sh`** — the script triggers FreshRSS on HA Green via HTTP immediately after `feedreader-score.py` finishes, while the Mac mini is still awake and the feedreader server is still running:
 
 ```bash
-source ~/bin/.researchvault-env   # contains FRESHRSS_USER, FRESHRSS_TOKEN, FRESHRSS_HA_URL
+source ~/bin/.researchvault-env   # contains FRESHRSS_USER, FRESHRSS_TOKEN, FRESHRSS_URL
 # Per-feed actualize (bypasses TTL check):
 for _id in 7 8 12; do
   curl -s --max-time 30 \
     "http://<HA-GREEN-TAILNET-IP>:7077/i/?c=feed&a=actualize&id=${_id}&user=${FRESHRSS_USER}&token=${FRESHRSS_TOKEN}"
 done
 ```
+
+FreshRSS also fetches on its own schedule; the actualize call only speeds this up.
 
 The flow has two directions. First, the Mac mini initiates: it sends a curl request to FreshRSS on HA Green ("please actualize"). Then the direction reverses: FreshRSS on HA Green pulls the XML feeds from the Mac mini's feedreader server (port 8765, reachable via Tailscale Funnel). The Mac mini must therefore still be running when the actualize step fires — and it is, because shutdown only happens after all pipeline steps complete.
 
