@@ -52,17 +52,27 @@ oordeel c $? "dry run: exit $rc, $stappen command(s) shown"
 
 # (d) traces: general patterns, then the caller's own
 treffers=0
+PADEN=(. ':!tests/eindtoets.sh')
 zoek() {  # zoek <name> <regex> [grep flag] [regex of allowed paths]
   local n
-  n=$(git grep -n -I ${3:-} -E -e "$2" -- . ':!tests/eindtoets.sh' | grep -v -E "$VRIJ" | grep -v -E "^(${4:-\$^}):" | cut -d: -f1,2 | sed "s/^/      $1  /" | tee -a "$TMP/d.uit" | wc -l)
+  n=$(git grep -n -I ${3:-} -E -e "$2" -- "${PADEN[@]}" | grep -v -E "$VRIJ" | grep -v -E "^(${4:-\$^}):" | cut -d: -f1,2 | sed "s/^/      $1  /" | tee -a "$TMP/d.uit" | wc -l)
   treffers=$((treffers + n))
 }
 # placeholders and public addresses that are not a trace
-VRIJ='@(example\.(org|com)|voorbeeld\.nl)|noreply@|git@github\.com|/Users/(you|yourname|username)\b'
-zoek home-path   '/Users/[a-z]'
-zoek e-mail      '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}'
-zoek tailnet-ip  '\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
-zoek tailnet     '[a-z0-9-]+\.ts\.net'
+VRIJ='@(example\.(org|com)|voorbeeld\.nl)|noreply@|git@github\.com|/Users/(you|yourname|username)([^a-z]|$)'
+algemeen() {  # no \b here: git grep -E silently matches nothing with it
+  zoek home-path   '/Users/[a-z]'
+  zoek e-mail      '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}'
+  zoek tailnet-ip  '(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}'
+  zoek tailnet     '[a-z0-9-]+\.ts\.net'
+}
+# A detector that finds nothing proves nothing: first it must find four planted traces.
+printf 'x /Users/someone y\nmail a@b.nl\nip 100.100.1.2\nhost mini.tail1.ts.net\n/Users/yourname/x a@example.org\n' >plant.txt
+git add plant.txt
+PADEN=(plant.txt); algemeen; geplant=$treffers
+git rm -q -f plant.txt; treffers=0; : >"$TMP/d.uit"; PADEN=(. ':!tests/eindtoets.sh')
+if [ "$geplant" -ne 4 ]; then echo "(d) FAILED  the general patterns found $geplant of 4 planted traces"; mislukt=1; fi
+algemeen
 if [ -n "$SPOREN" ]; then
   while IFS=$'\t' read -r naam re toegestaan; do
     case "$naam" in ''|'#'*) continue ;; esac
