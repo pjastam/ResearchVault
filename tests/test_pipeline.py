@@ -79,6 +79,17 @@ class BewakingUpdateDb(unittest.TestCase):
         self.assertIn("meldt - Errors: 12 terwijl exit 0 was", o(0, GOED.replace("Errors: 0", "Errors: 12")))
 
 
+class UitvoerUpdateDb(unittest.TestCase):
+    def test_uitvoer_komt_byte_gelijk_door(self):
+        # een voortgangsbalk schrijft \r; die mag geen regelovergang worden
+        ruw = b"10%\r50%\r100%\nDatabase update completed:\n- Errors: 0\n"
+        uit = io.BytesIO()
+        rc, tekst = pipeline.update_db(
+            [sys.executable, "-c", f"import sys; sys.stdout.buffer.write({ruw!r})"], uit)
+        self.assertEqual((rc, uit.getvalue()), (0, ruw))
+        self.assertIsNone(pipeline.oordeel_update_db(rc, tekst))
+
+
 class Tijdslimiet(unittest.TestCase):
     def test_echte_stap_wordt_afgekapt(self):
         self.assertEqual(pipeline.stap([sys.executable, "-c", "import time; time.sleep(5)"], 0.3), 143)

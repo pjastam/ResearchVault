@@ -35,21 +35,25 @@ def stap(opdracht: list, limiet: float | None = None) -> int:
         return 127
 
 
-def update_db() -> tuple[int, str]:
-    """Run zotero update-db, pass its output through and keep a copy for the check."""
-    regels = []
+def update_db(opdracht: list | None = None, uit=None) -> tuple[int, str]:
+    """Run zotero update-db, pass its output through and keep a copy for the check.
+
+    Bytes, not text: the progress bar uses carriage returns, and text mode would turn
+    each of them into a new line in the log.
+    """
+    opdracht = opdracht or [paden.PYTHON, "-m", "zotero_mcp.cli", "update-db", "--fulltext"]
+    uit = uit or sys.stdout.buffer
+    stukken = []
     try:
-        proces = subprocess.Popen(
-            [str(paden.PYTHON), "-m", "zotero_mcp.cli", "update-db", "--fulltext"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        proces = subprocess.Popen([str(o) for o in opdracht], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except OSError as fout:
         print(f"pipeline: {fout}", file=sys.stderr, flush=True)
         return 127, ""
-    for regel in proces.stdout:
-        sys.stdout.write(regel)
-        sys.stdout.flush()
-        regels.append(regel)
-    return proces.wait(), "".join(regels)
+    for stuk in iter(lambda: proces.stdout.read1(65536), b""):
+        uit.write(stuk)
+        uit.flush()
+        stukken.append(stuk)
+    return proces.wait(), b"".join(stukken).decode("utf-8", errors="replace")
 
 
 def oordeel_update_db(rc: int, uitvoer: str) -> str | None:
