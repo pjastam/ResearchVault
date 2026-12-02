@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Inbox beoordeling</title>
+<title>Inbox review</title>
 <style>
   :root {
     --green:  #22c55e;
@@ -240,18 +240,18 @@
 
 <header>
   <div class="header-row">
-    <h1>📥 Inbox beoordeling</h1>
+    <h1>📥 Inbox review</h1>
     <span id="counter">—</span>
-    <button id="btn-refresh" onclick="ververs()" title="Haal de _inbox opnieuw op uit Zotero">↻</button>
+    <button id="btn-refresh" onclick="ververs()" title="Fetch _inbox from Zotero again">↻</button>
   </div>
   <div id="search-wrap">
     <span id="search-icon">🔍</span>
-    <input id="search" type="search" placeholder="Zoek op titel…" autocomplete="off"
+    <input id="search" type="search" placeholder="Search by title…" autocomplete="off"
            oninput="onSearch(this.value)" onfocus="onSearch(this.value)" inputmode="search">
     <div id="search-results" style="display:none"></div>
   </div>
   <div id="bulk-bar" style="display:none">
-    <button id="btn-go-all" onclick="goAllChecked()">✅ Alle ✅-items → Go</button>
+    <button id="btn-go-all" onclick="goAllChecked()">✅ All ✅ items → Go</button>
   </div>
 </header>
 
@@ -262,7 +262,7 @@
 <main id="main">
   <div class="state-msg">
     <div class="spinner"></div>
-    <div>Items ophalen…</div>
+    <div>Loading items…</div>
   </div>
 </main>
 
@@ -286,7 +286,7 @@ async function boot() {
     const res  = await fetch(`${BASE}/api/inbox/items`);
     const data = await res.json();
     if (!res.ok) {
-      showError(data.error || "Server fout");
+      showError(data.error || "Server error");
       return;
     }
     // Sinds 26 sep 2026 antwoordt /api/inbox/items met een object i.p.v. een kale lijst:
@@ -300,7 +300,7 @@ async function boot() {
     renderCurrent();
     pollJobs();
   } catch (e) {
-    showError("Kan server niet bereiken: " + e.message);
+    showError("Cannot reach the server: " + e.message);
   }
 }
 
@@ -332,7 +332,7 @@ function renderItem(item) {
   const abstract = (item.abstract || "").trim();
 
   // Badge
-  let badgeClass = "badge-none", badgeText = "geen score";
+  let badgeClass = "badge-none", badgeText = "no score";
   if (label === "🟢") { badgeClass = "badge-green";  badgeText = `🟢 ${score}`; }
   if (label === "🟡") { badgeClass = "badge-yellow"; badgeText = `🟡 ${score}`; }
   if (label === "🔴") { badgeClass = "badge-red";    badgeText = `🔴 ${score}`; }
@@ -340,9 +340,9 @@ function renderItem(item) {
   // Suggestion banner
   let suggestion = "";
   if (hasCheck) {
-    suggestion = `<div class="suggestion suggestion-go">✅ Tag aanwezig — aanbeveling: Go</div>`;
+    suggestion = `<div class="suggestion suggestion-go">✅ Tagged — suggestion: Go</div>`;
   } else if (label === "🔴") {
-    suggestion = `<div class="suggestion suggestion-nogo">🔴 Lage score — aanbeveling: No-go</div>`;
+    suggestion = `<div class="suggestion suggestion-nogo">🔴 Low score — suggestion: No-go</div>`;
   }
 
   // Tags HTML
@@ -363,7 +363,7 @@ function renderItem(item) {
 
   // Summary section (placeholder — filled by autoSummary)
   let summaryHtml = `<div class="summary-section" id="summary-section" style="display:none">
-    <div class="summary-label">Samenvatting <span id="sum-status"></span></div>
+    <div class="summary-label">Summary <span id="sum-status"></span></div>
     <div id="summary-content" class="summary-content"></div>
   </div>`;
 
@@ -376,9 +376,9 @@ function renderItem(item) {
 
   document.getElementById("main").innerHTML = `
     <div class="nav-row">
-      <button class="nav-btn" onclick="navigate(-1)" ${current === 0 ? "disabled" : ""}>← Vorige</button>
-      <span class="nav-label">Item ${idx} van ${total} te beoordelen</span>
-      <button class="nav-btn" onclick="navigate(1)" ${current >= items.length-1 ? "disabled" : ""}>Volgende →</button>
+      <button class="nav-btn" onclick="navigate(-1)" ${current === 0 ? "disabled" : ""}>← Previous</button>
+      <span class="nav-label">Item ${idx} of ${total} to review</span>
+      <button class="nav-btn" onclick="navigate(1)" ${current >= items.length-1 ? "disabled" : ""}>Next →</button>
     </div>
 
     <div class="card">
@@ -399,8 +399,8 @@ function renderItem(item) {
       <div class="actions">
         <button class="btn btn-go"   onclick="doGo()"   id="btn-go">✅ Go</button>
         <button class="btn btn-nogo" onclick="doNogo()"  id="btn-nogo">❌ No-go</button>
-        <button class="btn btn-skip" onclick="doSkip()">→ Sla over</button>
-        <button class="btn btn-sum"  onclick="requestSummary()" id="btn-sum">📄 Samenvatting</button>
+        <button class="btn btn-skip" onclick="doSkip()">→ Skip</button>
+        <button class="btn btn-sum"  onclick="requestSummary()" id="btn-sum">📄 Summary</button>
       </div>
     </div>
   `;
@@ -491,10 +491,10 @@ async function doGo() {
   const { ok, error } = await submitGo(item);
   if (ok) {
     decided.add(item.key);
-    showToast("✅ Go — wordt verwerkt op de achtergrond");
+    showToast("✅ Go — processing in the background");
     advance();
   } else {
-    showToast("Fout: " + error, true);
+    showToast("Error: " + error, true);
     setBtnsDisabled(false);
   }
 }
@@ -502,10 +502,10 @@ async function doGo() {
 // Bulk: geef alle openstaande ✅-getagde items in één keer een Go.
 async function goAllChecked() {
   const targets = items.filter(it => (it.tags || []).includes("✅") && !decided.has(it.key));
-  if (!targets.length) { showToast("Geen ✅-items te verwerken"); return; }
+  if (!targets.length) { showToast("No ✅ items to process"); return; }
 
   const btn = document.getElementById("btn-go-all");
-  if (btn) { btn.disabled = true; btn.textContent = `⏳ Bezig… (0/${targets.length})`; }
+  if (btn) { btn.disabled = true; btn.textContent = `⏳ Working… (0/${targets.length})`; }
 
   // Sequentieel + doorgaan-bij-fout: de backend-worker serialiseert de jobs toch,
   // dus een burst levert niets op; sequentieel laat mislukkingen netjes tellen en
@@ -516,12 +516,12 @@ async function goAllChecked() {
     const { ok } = await submitGo(item);
     if (ok) { decided.add(item.key); done++; }
     else { failed++; }
-    if (btn) btn.textContent = `⏳ Bezig… (${done + failed}/${targets.length})`;
+    if (btn) btn.textContent = `⏳ Working… (${done + failed}/${targets.length})`;
   }
 
   showToast(failed
-    ? `✅ ${done} op Go gezet · ⚠️ ${failed} mislukt`
-    : `✅ ${done} op Go gezet — worden verwerkt op de achtergrond`,
+    ? `✅ ${done} set to Go · ⚠️ ${failed} failed`
+    : `✅ ${done} set to Go — processing in the background`,
     failed > 0);
 
   renderCurrent();   // ververst kaartenstroom + counter; roept updateBulkBar() aan
@@ -529,7 +529,7 @@ async function goAllChecked() {
 
 async function doNogo() {
   const item = items[current];
-  if (!confirm(`❌ No-go: "${item.title.slice(0,60)}" verwijderen uit inbox?`)) return;
+  if (!confirm(`❌ No-go: remove "${item.title.slice(0,60)}" from the inbox?`)) return;
   setBtnsDisabled(true);
 
   try {
@@ -541,14 +541,14 @@ async function doNogo() {
     const data = await res.json();
     if (res.ok) {
       decided.add(item.key);
-      showToast("❌ No-go — wordt uit de inbox gehaald");
+      showToast("❌ No-go — removing from the inbox");
       advance();
     } else {
-      showToast("Fout: " + (data.error || "onbekend"), true);
+      showToast("Error: " + (data.error || "unknown"), true);
       setBtnsDisabled(false);
     }
   } catch (e) {
-    showToast("Fout: " + e.message, true);
+    showToast("Error: " + e.message, true);
     setBtnsDisabled(false);
   }
 }
@@ -583,7 +583,7 @@ async function requestSummary() {
     });
     pollSummary(item.key);
   } catch (e) {
-    showSummaryError("Kan samenvatting niet aanvragen: " + e.message);
+    showSummaryError("Cannot request the summary: " + e.message);
   }
 }
 
@@ -624,7 +624,7 @@ async function fetchSummary(key) {
 }
 
 function pollSummary(key, attempts = 0) {
-  if (attempts > 60) { showSummaryError("Samenvatting duurt te lang (timeout)."); return; }
+  if (attempts > 60) { showSummaryError("The summary is taking too long (timeout)."); return; }
   setTimeout(async () => {
     // Stop als gebruiker naar ander item is gegaan
     if (!items[current] || items[current].key !== key) return;
@@ -640,7 +640,7 @@ function pollSummary(key, attempts = 0) {
           if (text) { showSummaryText(text); return; }
         }
         if (job.status === "error") {
-          showSummaryError("Fout bij samenvatting: " + (job.error || "onbekend"));
+          showSummaryError("Summary failed: " + (job.error || "unknown"));
           return;
         }
       }
@@ -657,7 +657,7 @@ function showSummaryLoading() {
   if (!sec) return;
   sec.style.display = "";
   if (sta) sta.textContent = "⏳";
-  if (con) con.innerHTML = `<div class="summary-loading">Samenvatting laden…</div>`;
+  if (con) con.innerHTML = `<div class="summary-loading">Loading summary…</div>`;
 }
 
 function showSummaryText(markdown) {
@@ -698,14 +698,14 @@ function renderStatusBar(counts, jobs = {}, paused = null) {
   // De No-go-rem van inbox-drain.py is aangeslagen. Vrijgeven kan bewust niet vanaf deze
   // pagina: die loopt via de publieke server.
   if (paused) parts.push(
-    `<span class="job-error">⏸ No-go's gepauzeerd (${esc(String(paused.vastgehouden ?? "?"))} vastgehouden) — `
-    + `${esc(paused.reden || "")}. Vrijgeven in de terminal: inbox-drain.py --vrijgeven</span>`);
+    `<span class="job-error">⏸ No-go's paused (${esc(String(paused.vastgehouden ?? "?"))} held) — `
+    + `${esc(paused.reden || "")}. Release them in a terminal: inbox-drain.py --vrijgeven</span>`);
   // session_hint uit wiki-backend.toml, doorgegeven door de dispatcher — vertelt wat
   // de gebruiker zelf moet doen. Zonder deze regel bereikt de hint hem nooit.
   const hint = Object.values(jobs).find(j => j.status === "unsupported" && j.hint)?.hint || "";
-  if (counts.pending  > 0) parts.push(`<span>${counts.pending} wachtend</span>`);
-  if (counts.running  > 0) parts.push(`<span class="job-running">⏳ ${counts.running} bezig</span>`);
-  if (counts.done     > 0) parts.push(`<span class="job-done">✅ ${counts.done} klaar</span>`);
+  if (counts.pending  > 0) parts.push(`<span>${counts.pending} waiting</span>`);
+  if (counts.running  > 0) parts.push(`<span class="job-running">⏳ ${counts.running} running</span>`);
+  if (counts.done     > 0) parts.push(`<span class="job-done">✅ ${counts.done} done</span>`);
   // De foutteksten er letterlijk bij. Tot 22 aug 2026 toonde de balk alleen het
   // *aantal* fouten; het `error`-veld van de job werd nergens gerenderd (alleen in de
   // samenvattingsweergave). Bij een bulk-Go zag je dus "❌ 7 fout" zonder één aanwijzing,
@@ -716,13 +716,13 @@ function renderStatusBar(counts, jobs = {}, paused = null) {
       .filter(j => j.status === "error" && j.error)
       .map(j => j.error))];
     const samenvatting = redenen.join(" · ");
-    parts.push(`<span class="job-error" title="${esc(samenvatting)}">❌ ${counts.error} fout`
+    parts.push(`<span class="job-error" title="${esc(samenvatting)}">❌ ${counts.error} failed`
       + (samenvatting ? ` — ${esc(samenvatting)}` : "") + `</span>`);
   }
   // De backend kent geen ingest-subprocess: bundle staat er, maar er is niets ge-ingest
   // en het item blijft in _inbox tot de gebruiker de handmatige stap doet.
   if (counts.unsupported > 0) parts.push(
-    `<span class="job-unsupported" title="${esc(hint)}">⚠️ ${counts.unsupported} handmatige ingest nodig`
+    `<span class="job-unsupported" title="${esc(hint)}">⚠️ ${counts.unsupported} need a manual ingest`
     + (hint ? ` — ${esc(hint)}` : "") + `</span>`);
   bar.innerHTML = parts.join("") || "";
 }
@@ -737,7 +737,7 @@ function updateBulkBar() {
   if (n > 0) {
     bar.style.display = "";
     btn.disabled = false;
-    btn.textContent = `✅ Alle ✅-items → Go (${n})`;
+    btn.textContent = `✅ All ✅ items → Go (${n})`;
   } else {
     bar.style.display = "none";
   }
@@ -762,25 +762,25 @@ function toonScoreStatus(data) {
 
   if (data.scores_status !== "ok") {
     const reden = data.scores_status === "ontbreekt"
-      ? "de batch heeft nog geen snapshot geschreven"
-      : "de snapshot is onleesbaar of beschadigd";
+      ? "no run has written a score snapshot yet"
+      : "the score snapshot is unreadable or damaged";
     el.className   = "stuk";
-    el.textContent = `⚠️ Geen relevantiescores — ${reden}. De lijst staat in willekeurige volgorde.`;
+    el.textContent = `⚠️ No relevance scores — ${reden}. The list is in arbitrary order.`;
     return;
   }
 
   // generated_at draagt een UTC-offset, dus toLocaleString() toont hem in jouw eigen tijd.
   const tijd = data.generated_at
-    ? new Date(data.generated_at).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })
+    ? new Date(data.generated_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
     : "onbekend tijdstip";
   const zonder = items.filter(i => i.score === null || i.score === undefined).length;
   el.className   = "vers";
   el.textContent = zonder
-    ? `Scores van ${tijd} · ${zonder} item(s) nog niet gescoord — die staan onderaan`
-    : `Scores van ${tijd}`;
+    ? `Scores from ${tijd} · ${zonder} item(s) not scored yet — they are at the bottom`
+    : `Scores from ${tijd}`;
   if (data.items_generated_at) {
-    el.textContent += ` · lijst van ` + new Date(data.items_generated_at)
-      .toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" });
+    el.textContent += ` · list from ` + new Date(data.items_generated_at)
+      .toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
   }
 }
 
@@ -793,11 +793,11 @@ async function ververs() {
       headers: {"Content-Type": "application/json"},
       body: "{}",
     });
-    if (!res.ok) { showToast("Verversen mislukt", true); return; }
-    showToast("↻ Lijst wordt ververst…");
+    if (!res.ok) { showToast("Refresh failed", true); return; }
+    showToast("↻ Refreshing the list…");
     setTimeout(() => location.reload(), 8000);
   } catch (e) {
-    showToast("Verversen mislukt: " + e.message, true);
+    showToast("Refresh failed: " + e.message, true);
   }
 }
 
@@ -806,7 +806,7 @@ function showEmpty() {
   document.getElementById("main").innerHTML = `
     <div class="state-msg">
       <span class="emoji">📭</span>
-      De _inbox is leeg. Niets te beoordelen.
+      The _inbox is empty. Nothing to review.
     </div>`;
 }
 
@@ -814,7 +814,7 @@ function showDone() {
   document.getElementById("main").innerHTML = `
     <div class="state-msg">
       <span class="emoji">🎉</span>
-      Alle items beoordeeld!
+      All items reviewed!
     </div>`;
 }
 
@@ -961,7 +961,7 @@ function onSearch(q) {
     .slice(0, 10);
 
   if (!matches.length) {
-    box.innerHTML = `<div class="sr-item"><span class="sr-title" style="color:#94a3b8">Geen resultaten</span></div>`;
+    box.innerHTML = `<div class="sr-item"><span class="sr-title" style="color:#94a3b8">No results</span></div>`;
     box.style.display = "";
     return;
   }

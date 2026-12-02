@@ -164,7 +164,7 @@ class TestVertrouwensgrens(MetMap):
         v.haal_inbox = kapot
         v.verwerk([("go", "AAAAAAAA")])
         self.assertEqual(self.aanroepen, [])
-        self.assertEqual(self.jobs()["AAAAAAAA"]["error"], "Zotero niet bereikbaar")
+        self.assertEqual(self.jobs()["AAAAAAAA"]["error"], "Zotero is not reachable")
 
 
 class TestNogoEnRem(MetMap):
@@ -273,7 +273,7 @@ class TestGo(MetMap):
         self.antwoorden["build-zotero-bundle.py"] = (0, {"status": "leeg", "woorden": 2, "hint": "h"})
         self.verwerker().verwerk([("go", "AAAAAAAA")])
         self.assertEqual(self.scripts(), ["build-zotero-bundle.py"])
-        self.assertIn("Lege bundle (2 woorden)", self.jobs()["AAAAAAAA"]["error"])
+        self.assertIn("Empty bundle (2 words)", self.jobs()["AAAAAAAA"]["error"])
 
     def test_ingest_fout_verwijdert_niet(self):
         self.ingest_uitkomst = {"status": "error", "error": "olw faalde"}

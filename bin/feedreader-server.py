@@ -270,7 +270,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         try:
             data = json.loads(body) if body else {}
         except json.JSONDecodeError:
-            self._respond_json(400, {"error": "Ongeldige JSON"})
+            self._respond_json(400, {"error": "Invalid JSON"})
             return
 
         if path == "/api/inbox/go":
@@ -282,7 +282,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         elif path == "/api/inbox/refresh":
             self._handle_refresh()
         else:
-            self._respond_json(404, {"error": "Niet gevonden"})
+            self._respond_json(404, {"error": "Not found"})
 
     def do_OPTIONS(self):
         path = urllib.parse.urlparse(self.path).path
@@ -318,7 +318,8 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         inbox_items, items_generated_at, items_status = lees_itemlijst()
         if items_status != "ok":
             self._respond_json(503, {
-                "error": f"Itemlijst {items_status} — draait inbox-drain.py wel?",
+                "error": ("The item list is " + {"ontbreekt": "missing", "onleesbaar": "unreadable"}.get(items_status, items_status)
+                          + " — has inbox-drain.py run?"),
                 "items_status": items_status,
             })
             return
@@ -356,7 +357,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
     def _handle_inbox_summary(self, key: str):
         """Leest een al-gegenereerde samenvatting uit .cache/_summary_{key}.md."""
         if not _KEY_RE.fullmatch(key):
-            self._respond_json(400, {"error": "Ongeldige key"})
+            self._respond_json(400, {"error": "Invalid key"})
             return
         summary_path = INBOX_DIR / f"_summary_{key}.md"
         if not summary_path.exists():
@@ -383,7 +384,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         """
         key = (data.get("key") or "").strip() if isinstance(data.get("key"), str) else ""
         if not _KEY_RE.fullmatch(key):
-            self._respond_json(400, {"error": "Ongeldige key"})
+            self._respond_json(400, {"error": "Invalid key"})
             return
         lopend = lees_jobs()["jobs"].get(_JOB_PREFIX[op] + key, {})
         if lopend.get("status") in ("pending", "running"):
@@ -396,7 +397,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
             zet_in_wachtrij(op, key)
         except OSError as exc:
             print(f"[inbox] wachtrij niet schrijfbaar: {exc}", file=sys.stderr)
-            self._respond_json(500, {"error": "Wachtrij niet schrijfbaar"})
+            self._respond_json(500, {"error": "The queue is not writable"})
             return
         self._respond_json(200, {"queued": True})
 

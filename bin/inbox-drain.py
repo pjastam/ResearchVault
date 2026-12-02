@@ -312,10 +312,10 @@ class Verwerker:
         try:
             rm = self.draai("zotero-remove-from-inbox.py", "--", key, mode="auto", timeout=30)
         except subprocess.TimeoutExpired:
-            return "timeout bij verwijderen"
+            return "timeout while removing from _inbox"
         if rm.returncode != 0:
             _log(f"verwijderen faalde voor {key}: {rm.stderr.strip()[-300:]}")
-            return "verwijderen uit _inbox mislukt; zie het log van inbox-drain"
+            return "removing from _inbox failed; see the inbox-drain log"
         log_verwijdering(key, op, self.removals_pad)
         return None
 
@@ -335,13 +335,13 @@ class Verwerker:
             r = self.draai("summarize_item.py", *cmd, mode="auto", timeout=300)
             data = json.loads(r.stdout.strip() or "{}")
         except subprocess.TimeoutExpired:
-            return self._zet(job, "error", error="timeout na 300s")
+            return self._zet(job, "error", error="timeout after 300s")
         except json.JSONDecodeError:
             data = {}
         if r.returncode == 0 and data.get("status") == "ok":
             return self._zet(job, "done", path=data.get("path"))
         _log(f"samenvatten faalde voor {key} (exit {r.returncode})\nstderr:\n{r.stderr}")
-        self._zet(job, "error", error=data.get("message") or "samenvatten mislukt; zie het log")
+        self._zet(job, "error", error=data.get("message") or "the summary failed; see the log")
 
     def go(self, key: str, meta: dict) -> None:
         """Transcript aanhaken (alleen AV) → bundle → ingest → uit `_inbox`.
@@ -353,12 +353,12 @@ class Verwerker:
         # De server eiste een titel in het verzoek; die eis verhuisde mee naar waar de titel bekend is.
         if not (meta.get("title") or "").strip():
             return self._zet(key, "error",
-                             error="geen titel in Zotero — vul de titel aan en geef opnieuw Go")
+                             error="no title in Zotero — add a title and give Go again")
         url = (meta.get("url") or "").strip()
         av = (meta.get("type") in ("videoRecording", "podcast")
               or _is_youtube(url) or _heeft_gecachete_audio(url))
         if av and not url:
-            return self._zet(key, "error", error="AV-item zonder URL — transcript niet mogelijk")
+            return self._zet(key, "error", error="audio/video item without a URL — no transcript possible")
         try:
             if av:
                 tr = self.draai("attach-transcript.py", "--item-key", key, "--url", url,
@@ -367,25 +367,25 @@ class Verwerker:
                 if tr.returncode != 0 or tr_data.get("status") != "ok":
                     _log(f"attach-transcript faalde voor {key} (exit {tr.returncode})\n"
                          f"stderr:\n{tr.stderr}")
-                    return self._zet(key, "error", error=f"attach-transcript faalde "
-                                     f"(exit {tr.returncode}); zie het log van inbox-drain")
+                    return self._zet(key, "error", error=f"attach-transcript failed "
+                                     f"(exit {tr.returncode}); see the inbox-drain log")
             # AV: bouwen langs dezelfde weg als het aanhaken, zodat de nieuwe transcript-bijlage zichtbaar is.
             r = self.draai("build-zotero-bundle.py", "--item-key", key, mode="auto", timeout=300)
             data = json.loads(r.stdout.strip() or "{}")
         except subprocess.TimeoutExpired as exc:
-            return self._zet(key, "error", error=f"timeout na {int(exc.timeout)}s")
+            return self._zet(key, "error", error=f"timeout after {int(exc.timeout)}s")
         except json.JSONDecodeError:
-            return self._zet(key, "error", error="onleesbaar antwoord van een verwerkstap; zie het log")
+            return self._zet(key, "error", error="unreadable answer from a processing step; see the log")
 
         if r.returncode != 0 or data.get("status") != "ok":
             if data.get("status") == "leeg":
-                fout = (f"Lege bundle ({data.get('woorden', '?')} woorden) — "
-                        f"{data.get('hint') or 'geen bruikbare tekst'}")
+                fout = (f"Empty bundle ({data.get('woorden', '?')} words) — "
+                        f"{data.get('hint') or 'no usable text'}")
                 # Een lege bundle in raw/ is niet van een echte te onderscheiden: opruimen.
                 if data.get("path"):
                     (VAULT_ROOT / data["path"]).unlink(missing_ok=True)
             else:
-                fout = data.get("message") or "onbekende fout"
+                fout = data.get("message") or "unknown error"
             _log(f"bundle-bouw faalde voor {key} (exit {r.returncode}) — "
                  f"status={data.get('status')!r}\nstderr:\n{r.stderr}")
             return self._zet(key, "error", error=fout)
@@ -412,11 +412,11 @@ class Verwerker:
         eerste_keer = not self.staat.get("paused")
         self.staat["paused"] = {
             "sinds": datetime.now(timezone.utc).isoformat(),
-            "reden": f"meer dan {REM_AANTAL} No-go's in {REM_VENSTER // 60} minuten",
+            "reden": f"more than {REM_AANTAL} No-go's in {REM_VENSTER // 60} minutes",
             "vastgehouden": len(self.held_pad.read_text(encoding="utf-8").splitlines()),
         }
         for key in keys:
-            self._zet(f"nogo_{key}", "pending", error="wachtrij gepauzeerd")
+            self._zet(f"nogo_{key}", "pending", error="queue paused")
         if eerste_keer:
             self.push("⚠️ Inbox: No-go's gepauzeerd",
                       f"Meer dan {REM_AANTAL} No-go's in {REM_VENSTER // 60} minuten. Vrijgeven of "
@@ -433,7 +433,7 @@ class Verwerker:
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
             _log(f"Zotero niet bereikbaar: {exc}")
             for op, key in acties:
-                self._zet(self._job_key(op, key), "error", error="Zotero niet bereikbaar")
+                self._zet(self._job_key(op, key), "error", error="Zotero is not reachable")
             return telling
 
         rang = {"nogo": 0, "summarize": 1, "go": 2}
@@ -442,7 +442,7 @@ class Verwerker:
             job = self._job_key(op, key)
             if key not in inbox:
                 telling["niet_in_inbox"] += 1
-                self._zet(job, "error", error="item staat niet (meer) in _inbox")
+                self._zet(job, "error", error="item is not (or no longer) in _inbox")
                 continue
             if self.droog:
                 self._zet(job, "done", droog=True)
