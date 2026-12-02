@@ -1,0 +1,14 @@
+# Example feed list. Copy this file to .claude/feedreader-list.txt and replace the feeds with your own.
+# One URL per line; '#' starts a comment; ' # name' after a URL is a label that /backfill can match on.
+# Do not list a feed twice: the list is not de-duplicated.
+
+# ── Web articles ──────────────────────────────────────────────
+https://www.nature.com/nature.rss # Nature
+https://feeds.bbci.co.uk/news/science_and_environment/rss.xml # BBC Science
+
+# ── YouTube ───────────────────────────────────────────────────
+# https://www.youtube.com/feeds/videos.xml?channel_id=<CHANNEL-ID>
+https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw # 3Blue1Brown
+
+# ── Podcasts ──────────────────────────────────────────────────
+https://podcasts.files.bbci.co.uk/b006qykl.rss # In Our Time

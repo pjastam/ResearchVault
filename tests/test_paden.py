@@ -21,6 +21,8 @@ class Standaardplekken(unittest.TestCase):
         self.assertEqual(paden.SCORE_LOG, HIER.parent / ".claude" / "score_log.jsonl")
         self.assertEqual(paden.GO_QUEUE.name, "go_queue.jsonl")
         self.assertEqual(paden.STAR_QUEUE, HIER.parent / ".claude" / "star_queue.txt")
+        # de melding bij een ontbrekende feedlijst verwijst naar dit voorbeeld
+        self.assertTrue((HIER.parent / "feedreader-list.example.txt").exists())
         self.assertEqual(paden.INBOX_HTML, HIER / "inbox.html")
         self.assertEqual(paden.VAULT, HIER.parent / "vault")
 

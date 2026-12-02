@@ -21,6 +21,8 @@
 .claude/inbox-removals.jsonl
 .claude/read_queue.jsonl
 .claude/star_queue.txt
+# Je eigen feedlijst; het voorbeeld is feedreader-list.example.txt
+.claude/feedreader-list.txt
 .claude/transcript_cache/
 .claude/article_cache/
 
