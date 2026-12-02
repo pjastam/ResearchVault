@@ -181,38 +181,41 @@
                     <main>
                         <h1 id="using-the-workflow"><a class="header" href="#using-the-workflow">Using the workflow</a></h1>
 <p>This section describes how to use the research workflow day to day, assuming everything has been installed (see the Installation and Extensions sections).</p>
+<blockquote>
+<p><strong>The chain runs without Claude Code.</strong> <code>bin/pipeline.py</code> runs the steps and the review page at <code>/inbox</code> takes your Go and No-go; the <a href="https://github.com/pjastam/ResearchVault/blob/main/RUNBOOK.md">RUNBOOK</a> describes that route. The pages in this section that mention Claude Code describe an optional layer that drives the same scripts from a terminal session.</p>
+</blockquote>
 <p>The workflow has three phases. Phase 3 is handled by tooling; phases 1 and 2 involve you.</p>
 <div class="table-wrapper"><table><thead><tr><th>Phase</th><th>What happens</th><th>Your role</th></tr></thead><tbody>
 <tr><td><strong>1 — Cast wide</strong></td><td>Items flow into Zotero <code>_inbox</code> from three sources</td><td>Forward items from the feedreader or share directly from iOS</td></tr>
-<tr><td><strong>2 — Filter</strong></td><td>Claude Code presents each <code>_inbox</code> item with a relevance score and summary; you decide</td><td>Go / No-go per item</td></tr>
+<tr><td><strong>2 — Filter</strong></td><td>The review page (or, optionally, Claude Code) presents each <code>_inbox</code> item with a relevance score; you decide</td><td>Go / No-go per item</td></tr>
 <tr><td><strong>3 — Process</strong></td><td>On Go, <code>build-zotero-bundle.py</code> writes a canonical bundle to <code>raw/</code></td><td>None — happens automatically once you approve the item in Phase 2</td></tr>
 </tbody></table>
 </div>
 <p>Turning bundles into a wiki is handled by whichever backend is configured for the vault — see <a href="../backends/choosing.html">Choosing a backend</a>.</p>
-<p>In Phase 3, Claude Code only orchestrates — it invokes the local tools and reports status; it does not generate wiki content itself. Whether the content that reaches your backend stays local depends on which backend is configured — see the <a href="../reference/privacy.html">privacy overview</a> for exactly what leaves the machine under each one.</p>
+<p>In Phase 3 nothing is generated: the bundle is assembled from what Zotero holds. When Claude Code is used, it only invokes the local tools and reports status. Whether the content that reaches your backend stays local depends on which backend is configured — see the <a href="../reference/privacy.html">privacy overview</a> for exactly what leaves the machine under each one.</p>
 <hr />
 <h2 id="three-sources-into-zotero-_inbox-phase-1"><a class="header" href="#three-sources-into-zotero-_inbox-phase-1">Three sources into Zotero <code>_inbox</code> (Phase 1)</a></h2>
 <p>All items that enter the workflow pass through Zotero <code>_inbox</code> first. They arrive from three distinct sources:</p>
 <div class="table-wrapper"><table><thead><tr><th>Source</th><th>What it is</th><th>Filtering before <code>_inbox</code></th><th>Phase 2 treatment</th></tr></thead><tbody>
-<tr><td><strong>1. Feedreader</strong></td><td>Aggregated RSS/YouTube/podcast feeds scored daily by <code>feedreader-score.py</code>; you browse the HTML reader or NetNewsWire and forward interesting items</td><td>Partly autonomous (scoring algorithm), partly manual (your click)</td><td>Standard Go/No-go</td></tr>
+<tr><td><strong>1. Feedreader</strong></td><td>Aggregated RSS/YouTube/podcast feeds scored daily by <code>feedreader-score.py</code>; you browse them in your feed reader and save interesting items</td><td>Partly autonomous (scoring algorithm), partly manual (your click)</td><td>Standard Go/No-go</td></tr>
 <tr><td><strong>2. iOS share sheet</strong></td><td>Items you share directly from YouTube, Overcast, Safari, or NetNewsWire</td><td>Done by you — you consumed or deliberately selected the item</td><td>Lighter: you already pre-filtered</td></tr>
 <tr><td><strong>3. Desktop / email / notes</strong></td><td>Manual additions from any other source</td><td>None — comparable to source 1</td><td>Standard Go/No-go</td></tr>
 </tbody></table>
 </div>
 <p><strong>Key distinction:</strong> items from source 2 arrive after you have already read, watched, or listened to them (or deliberately chosen them in NetNewsWire). The Phase 2 Go/No-go step is therefore lighter for these items. Items from sources 1 and 3 still need a full Phase 2 review.</p>
-<p><strong>One nuance for source 2:</strong> if you click an item in the feedreader HTML reader and then share it to Zotero via iOS — without having read it fully — it still needs proper reading before a Go in Phase 2. The share action is not always a signal that the content has been consumed.</p>
+<p><strong>One nuance for source 2:</strong> if you open an item from the feeds and then share it to Zotero via iOS — without having read it fully — it still needs proper reading before a Go in Phase 2. The share action is not always a signal that the content has been consumed.</p>
 <hr />
 <h2 id="current-state-calibration-mode"><a class="header" href="#current-state-calibration-mode">Current state: calibration mode</a></h2>
 <p>The feedreader is in <strong>calibration mode</strong> until its scoring threshold is stable. During this phase:</p>
 <ul>
 <li>The feedreader runs automatically but does <strong>not</strong> yet route items to Zotero <code>_inbox</code> on its own.</li>
-<li>You browse the HTML reader daily and give feedback signals: click on interesting items (and add them to Zotero) for positive signals, press 👎 on irrelevant items for explicit negative signals.</li>
-<li><code>feedreader-learn.py</code> processes these signals every morning as part of the batch job triggered at your morning login.</li>
+<li>You browse the feeds and give feedback signals: add interesting items to Zotero for positive signals, press 👎 on irrelevant items for explicit negative signals.</li>
+<li><code>feedreader-learn.py</code> processes these signals each time <code>pipeline.py learn</code> runs.</li>
 <li>Once <strong>≥30 positive signals</strong> have accumulated, <code>feedreader-learn.py</code> will recommend an initial threshold.</li>
 </ul>
 <hr />
 <h2 id="future-state-autonomous-mode"><a class="header" href="#future-state-autonomous-mode">Future state: autonomous mode</a></h2>
-<p>Once the threshold is set, the feedreader will route items above the threshold <strong>automatically to Zotero <code>_inbox</code></strong> without any action from you. The HTML reader stays available as a transparency window and as an ongoing calibration channel — occasional browsing in NetNewsWire and sharing items to Zotero continues to refine the threshold over time.</p>
+<p>Once the threshold is set, the feedreader will route items above the threshold <strong>automatically to Zotero <code>_inbox</code></strong> without any action from you. The filtered feeds stay available as a transparency window and as an ongoing calibration channel — occasional browsing and saving items to Zotero continues to refine the threshold over time.</p>
 <p>See <a href="roadmap.html">Roadmap</a> for the remaining steps.</p>
 
                     </main>

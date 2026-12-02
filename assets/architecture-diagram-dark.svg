@@ -81,7 +81,7 @@
   <line x1="90" y1="140" x2="294" y2="140" stroke="rgba(128,128,128,0.25)" stroke-width="0.5"/>
   <rect x="88" y="143" width="208" height="62" rx="3" class="card-1i"/>
   <text x="192" y="158" text-anchor="middle" class="t-mute">feedreader-score.py</text>
-  <text x="192" y="172" text-anchor="middle" class="t-mute">→  filtered.html  /  .xml</text>
+  <text x="192" y="172" text-anchor="middle" class="t-mute">→  filtered-*.xml</text>
   <text x="192" y="186" text-anchor="middle" class="t-mute">→  browse  ·  forward</text>
 
   <!-- Share Sheet -->

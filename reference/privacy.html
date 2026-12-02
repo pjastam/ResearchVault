@@ -180,25 +180,40 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="privacy-overview"><a class="header" href="#privacy-overview">Privacy overview</a></h1>
-<div class="table-wrapper"><table><thead><tr><th>Component</th><th>Data local?</th><th>Notes</th></tr></thead><tbody>
-<tr><td>Zotero + local API</td><td>✅ Fully</td><td>Runs on <code>localhost</code>, no cloud</td></tr>
-<tr><td>Zotero MCP + Web API</td><td>⚠️ Partially</td><td>Read operations local; removing items from <code>_inbox</code> uses the Zotero Web API — item metadata (URL, title, type) goes to zotero.org</td></tr>
-<tr><td>Obsidian vault</td><td>✅ Fully</td><td>Regular files on your Mac</td></tr>
-<tr><td>Ollama + mistral-small:22b</td><td>✅ Fully</td><td>Primary local model runs on M4; used by olw for compile; default for all generative tasks</td></tr>
-<tr><td>Ollama + Qwen3.5:9b</td><td>✅ Fully</td><td>Fallback model only (Phase-2 previews via <code>summarize_item.py</code>); runs locally on M4</td></tr>
-<tr><td>yt-dlp</td><td>✅ Fully</td><td>Scraping executed locally</td></tr>
-<tr><td>whisper.cpp</td><td>✅ Fully</td><td>Transcription locally on M4 via Metal</td></tr>
-<tr><td>NetNewsWire</td><td>✅ Fully</td><td>RSS data stored locally, no account</td></tr>
-<tr><td>FreshRSS (Docker)</td><td>✅ Fully</td><td>Self-hosted on Home Assistant Green (always-on); read/unread sync stays on your Tailscale network</td></tr>
-<tr><td>feedreader (score/server/learn)</td><td>✅ Fully</td><td>Runs locally; scoring uses local ChromaDB embeddings</td></tr>
-<tr><td>ttyd</td><td>✅ Fully</td><td>Browser terminal runs locally on Mac mini</td></tr>
-<tr><td>olw (obsidian-llm-wiki)</td><td>✅ Fully</td><td>Ingest/compile/review run locally; compile uses local mistral-small:22b via <code>wiki.toml</code></td></tr>
-<tr><td>Claude Code — orchestration</td><td>⚠️ Partially</td><td>Workflow instructions and metadata go to the Anthropic API; <strong>source content must not</strong></td></tr>
-<tr><td>Claude Code — maximum-quality mode</td><td>⚠️ Partially</td><td>Only on explicit request: Claude reads the source itself and sends prompt + source content to the Anthropic API (Claude Sonnet 4.6). This is an assistant mode, not a script flag — see below</td></tr>
+<h2 id="what-the-chain-sends-out"><a class="header" href="#what-the-chain-sends-out">What the chain sends out</a></h2>
+<p>The intake chain (<code>bin/pipeline.py</code>, the server, <code>inbox-drain.py</code>) keeps your library, the
+bundles, the scores and the transcripts on your Mac. It makes these outside connections:</p>
+<div class="table-wrapper"><table><thead><tr><th>Connection</th><th>What is sent</th><th>When</th><th>How to switch it off</th></tr></thead><tbody>
+<tr><td>The feeds in your feed list</td><td>An ordinary request for each feed URL</td><td>Every <code>intake</code></td><td>Remove the feed</td></tr>
+<tr><td>Publication pages of institutional (PURE) feeds</td><td>A request for the page of the listed publication, to read its abstract</td><td>Scoring such a feed</td><td>Remove the feed</td></tr>
+<tr><td>YouTube</td><td>The video id, to fetch its transcript</td><td>Scoring a YouTube item, once per video</td><td>Do not install <code>youtube-transcript-api</code></td></tr>
+<tr><td>Crossref</td><td>The DOI; your contact address if <code>RESEARCHVAULT_CONTACT</code> is set</td><td>Enriching an inbox item that has a DOI</td><td>—</td></tr>
+<tr><td>Unpaywall</td><td>The DOI and your contact address</td><td>Same; skipped when no contact address is set</td><td>Leave <code>RESEARCHVAULT_CONTACT</code> unset</td></tr>
+<tr><td>The publisher or site of an inbox item</td><td>A request for the open-access PDF, or for the page itself (metadata and a snapshot)</td><td>Enriching an inbox item</td><td>—</td></tr>
+<tr><td>The audio host of a podcast episode</td><td>A download of the episode</td><td>Only when you run <code>attach-transcript.py</code></td><td>—</td></tr>
+<tr><td>zotero.org</td><td>Item changes, through the Zotero web API</td><td>Only with <code>ZOTERO_ACCESS=web</code></td><td>Keep the default: changes to <code>_inbox</code> go through Zotero's local API with a local key</td></tr>
 </tbody></table>
 </div>
+<p>Embedding (Ollama), transcription (whisper.cpp), the search index (zotero-mcp, ChromaDB) and
+the bundles involve no outside connection. Zotero's own sync with zotero.org, if you enabled
+it, is a setting of Zotero and not of this chain.</p>
+<h2 id="optional-layers"><a class="header" href="#optional-layers">Optional layers</a></h2>
+<div class="table-wrapper"><table><thead><tr><th>Layer</th><th>Data local?</th><th>Notes</th></tr></thead><tbody>
+<tr><td>FreshRSS on your own server</td><td>✅ Yours</td><td>The scored headlines of the three feeds are stored on the machine where you run FreshRSS</td></tr>
+<tr><td>An external sync service instead of FreshRSS</td><td>❌ No</td><td>The scored headlines go to that service</td></tr>
+<tr><td>Tailscale, inside your tailnet</td><td>✅ Fully</td><td>The feeds and the review page are reachable from your own devices only</td></tr>
+<tr><td>Tailscale Funnel</td><td>⚠️ Public</td><td>The three feeds are readable by anyone who knows the URL; the review page and its API are not (they answer 404 to Funnel traffic)</td></tr>
+<tr><td>A notification command (<code>RESEARCHVAULT_NOTIFY</code>)</td><td>Depends</td><td>The chain passes a title and a message without item titles or keys to the command you configured</td></tr>
+<tr><td>A local wiki backend (olw)</td><td>✅ Fully</td><td>Ingest, compile and review run on a local model</td></tr>
+<tr><td>A cloud wiki backend</td><td>❌ No</td><td>Bundle content goes to that provider's API — see below</td></tr>
+<tr><td>Claude Code — orchestration</td><td>⚠️ Partially</td><td>Workflow instructions and metadata go to the Anthropic API; <strong>source content must not</strong></td></tr>
+<tr><td>Claude Code — maximum-quality mode</td><td>⚠️ Partially</td><td>Only on explicit request: Claude reads the source itself and sends prompt + source content to the Anthropic API. This is an assistant mode, not a script flag — see below</td></tr>
+</tbody></table>
+</div>
+<p>The rest of this page concerns the last four rows: what a wiki backend and Claude Code can
+send out, and the guardrails around them.</p>
 <h2 id="the-content-privacy-rule"><a class="header" href="#the-content-privacy-rule">The content privacy rule</a></h2>
-<p>The most important privacy boundary in this workflow is not which tools you use — it is <strong>whether source content appears in Claude Code's context</strong>.</p>
+<p>When you use Claude Code, the most important privacy boundary is not which tools you use — it is <strong>whether source content appears in Claude Code's context</strong>.</p>
 <p>Claude Code communicates with the Anthropic API in every session. This is unavoidable: it is how the orchestration layer works. What you can control is whether the <em>content</em> of your papers, transcripts, or articles gets included in that communication.</p>
 <p><strong>The rule:</strong> source content (full text of papers, article HTML, transcripts) must never be returned as output of a Bash command. The moment text appears as tool output, it has reached the Anthropic API.</p>
 <p><strong>The safe pipeline — a local build followed by local olw stages:</strong></p>

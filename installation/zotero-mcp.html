@@ -233,8 +233,16 @@ copy of <code>~/.config/zotero-mcp/chroma_db</code> first — that is the only w
 <p>Check the status of the database:</p>
 <pre><code class="language-bash">zotero-mcp db-status
 </code></pre>
-<h2 id="4d-set-up-a-zotero-api-key-required-for-write-access"><a class="header" href="#4d-set-up-a-zotero-api-key-required-for-write-access">4d. Set up a Zotero API key (required for write access)</a></h2>
-<p>The local Zotero API (port 23119) is read-only. To allow Claude Code to remove processed items from your <code>_inbox</code> collection automatically, you need a Zotero web API key with write access.</p>
+<h2 id="4d-write-access-to-zotero"><a class="header" href="#4d-write-access-to-zotero">4d. Write access to Zotero</a></h2>
+<p>Go and No-go change your <code>_inbox</code> collection, and enrichment adds metadata and attachments.
+Since Zotero 10 those writes go through the local API (port 23119) with a local key. Create it
+once:</p>
+<pre><code class="language-bash">zotero-mcp authorize-local
+</code></pre>
+<p>The key is stored in <code>~/.config/zotero-mcp/config.json</code>; nothing goes to zotero.org.</p>
+<h3 id="optional-the-zotero-web-api"><a class="header" href="#optional-the-zotero-web-api">Optional: the Zotero web API</a></h3>
+<p>Only needed when you want the scripts to work while Zotero is not running
+(<code>ZOTERO_ACCESS=web</code>). Item changes then go through zotero.org.</p>
 <p><strong>Create the key:</strong></p>
 <ol>
 <li>Go to <a href="https://www.zotero.org/settings/keys">zotero.org/settings/keys</a></li>
@@ -253,8 +261,8 @@ copy of <code>~/.config/zotero-mcp/chroma_db</code> first — that is the only w
 export ZOTERO_LIBRARY_ID=your_library_id_here
 export ZOTERO_LIBRARY_TYPE=user
 </code></pre>
-<p>Also create a <code>.env</code> file in your vault root (used by the helper scripts):</p>
-<pre><code class="language-bash">cat &gt; ~/Documents/ResearchVault/.env &lt;&lt; EOF
+<p>Also create a <code>.env</code> file in the root of your clone (used by the scripts):</p>
+<pre><code class="language-bash">cat &gt; path/to/ResearchVault/.env &lt;&lt; EOF
 ZOTERO_API_KEY=your_api_key_here
 ZOTERO_LIBRARY_ID=your_library_id_here
 ZOTERO_LIBRARY_TYPE=user

@@ -180,6 +180,8 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="troubleshooting"><a class="header" href="#troubleshooting">Troubleshooting</a></h1>
+<p>Problems with running the chain — the feeds, the review page, scheduling, FreshRSS — are in the
+<a href="https://github.com/pjastam/ResearchVault/blob/main/RUNBOOK.md#when-something-goes-wrong">RUNBOOK</a>. This page covers the individual tools.</p>
 <div class="table-wrapper"><table><thead><tr><th>Problem</th><th>Possible cause</th><th>Solution</th></tr></thead><tbody>
 <tr><td>Zotero MCP returns no results</td><td>Zotero is not open</td><td>Start Zotero and check <code>http://localhost:23119/</code></td></tr>
 <tr><td>Local API not available</td><td>Setting not checked</td><td>Zotero → Settings → Advanced → enable local API</td></tr>
@@ -188,17 +190,11 @@
 <tr><td>Claude Code does not see the MCP tool</td><td>Configuration file missing</td><td>Check <code>~/.claude/claude_desktop_config.json</code></td></tr>
 <tr><td>Ollama not responding</td><td>Service not started</td><td>Run <code>ollama serve</code> or <code>brew services start ollama</code></td></tr>
 <tr><td>yt-dlp returns no subtitles</td><td>Video has no (auto-)subtitles</td><td>Try <code>--sub-lang en</code> or check whether the video has subtitles at all</td></tr>
-<tr><td>launchd update not running</td><td>Nightly daemon did not fire (check <code>~/Library/Logs/nachtelijke-taken.log</code>)</td><td>Run <code>update-zotero</code> manually; verify the daemon is loaded with <code>sudo launchctl list | grep nachtelijke</code>; if empty after reboot, see "Daemons not loading after reboot" below</td></tr>
-<tr><td>Daemons not loading after reboot</td><td>macOS Background Task Management (BTM) blocking bash processes</td><td>Go to System Settings → General → Login Items &amp; Extensions → Allow in the Background → enable <code>bash (4×)</code>, <code>sh (1×)</code>, <code>ollama (1×)</code>; diagnose with: <code>log show --predicate 'eventMessage contains "com.example"' --last boot | grep disallowed</code></td></tr>
-<tr><td>Nightly daemon skipped despite Mac being on</td><td>Race condition: Mac woke up less than 5 minutes before the 06:00 trigger — <code>UserEventAgent-System</code> was not ready in time, launchd silently skipped the event</td><td>Verify wake is set to 05:55: <code>sudo pmset -g sched</code>; if missing, run <code>sudo pmset repeat wakeorpoweron MTWRFSU 05:55:00</code>; kick off manually with <code>sudo launchctl kickstart system/com.example.nachtelijke-taken</code></td></tr>
-<tr><td><code>rclone</code> meldt <code>0 B transferred</code> bij backup</td><td>macOS TCC blokkeert toegang tot beschermde mappen (<code>~/Documents</code>, <code>~/.ssh</code>, etc.) tijdens headless daemon-run — de dialoog kan dan niet worden getoond</td><td>Geef rclone Full Disk Access: Systeeminstellingen → Privacy en beveiliging → Volledige schijftoegang → <code>+</code> → <code>/opt/homebrew/bin/rclone</code></td></tr>
 <tr><td>whisper-cpp gives an error</td><td>Model not yet downloaded</td><td>Wait for the first download, or check disk space</td></tr>
 <tr><td>Whisper transcription is inaccurate</td><td>Low audio quality or incorrect language detection</td><td>Use <code>--model medium</code> for better quality, or specify the language explicitly with <code>--language nl</code> or <code>--language en</code> if automatic detection picks the wrong language</td></tr>
-<tr><td>NetNewsWire not syncing across devices</td><td>FreshRSS account not connected</td><td>Add FreshRSS account in NetNewsWire → Settings → Accounts → FreshRSS; use API URL <code>http://[mac-ip]:8080/api/greader.php</code> and the API password from FreshRSS Profile → API Management</td></tr>
-<tr><td>FreshRSS container not running</td><td>Container stopped on HA Green</td><td>SSH in: <code>ssh hassio@&lt;HA-GREEN-TAILNET-IP&gt; "docker restart freshrss"</code>; verify with <code>ssh hassio@&lt;HA-GREEN-TAILNET-IP&gt; "docker ps | grep freshrss"</code></td></tr>
-<tr><td>feedreader HTML reader not loading</td><td>feedreader-server.py not running</td><td>Check with <code>sudo launchctl list | grep feedreader</code>; restart with <code>sudo launchctl kickstart system/nl.researchvault.feedreader-server</code></td></tr>
 <tr><td>👎 button in NNW doesn't work</td><td>JavaScript not enabled</td><td>NetNewsWire → Settings → Article Content → enable "Enable JavaScript"</td></tr>
-<tr><td>ttyd terminal button not working</td><td>ttyd not running or BTM blocking</td><td>Check with <code>sudo launchctl list | grep ttyd</code>; if empty after reboot, go to System Settings → General → Login Items &amp; Extensions → Allow in the Background → enable <code>sh</code>; verify port 7681 is open</td></tr>
+<tr><td>Background job does not start after a reboot</td><td>macOS Background Task Management blocks it</td><td>System Settings → General → Login Items &amp; Extensions → Allow in the Background → enable the entry for the job</td></tr>
+<tr><td>NetNewsWire does not sync across devices</td><td>No FreshRSS account connected</td><td>NetNewsWire → Settings → Accounts → FreshRSS; the API URL is <code>&lt;FreshRSS address&gt;/api/greader.php</code> with the API password from FreshRSS → Profile → API Management</td></tr>
 </tbody></table>
 </div>
                     </main>

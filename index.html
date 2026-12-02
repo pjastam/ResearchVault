@@ -182,12 +182,15 @@
                         <h1 id="local-research-workflow"><a class="header" href="#local-research-workflow">Local Research Workflow</a></h1>
 <p>A privacy-first workflow for processing documents, videos, podcasts, and RSS feeds with local AI. Designed for a Mac with Apple Silicon; no cloud storage for your research data.</p>
 <p><strong>Estimated installation time:</strong> 60–120 minutes
-<strong>Requirements:</strong> macOS Sequoia or later, internet connection for downloads, an Anthropic account (for Claude Code)</p>
+<strong>Requirements:</strong> macOS Sequoia or later, internet connection for downloads. An Anthropic account is only needed for the optional Claude Code layer.</p>
+<blockquote>
+<p><strong>Start with the <a href="https://github.com/pjastam/ResearchVault#readme">README</a> and the <a href="https://github.com/pjastam/ResearchVault/blob/main/RUNBOOK.md">RUNBOOK</a>.</strong> They describe the shortest route: the intake chain with <code>bin/pipeline.py</code> and the review page, without Claude Code. This handbook covers installing the individual tools and the optional layers; parts of it still describe the workflow as a Claude Code session and will be rewritten.</p>
+</blockquote>
 <hr />
 <h2 id="the-3-phase-model"><a class="header" href="#the-3-phase-model">The 3-phase model</a></h2>
 <p>Every source — paper, podcast, video, RSS article — passes through three explicit phases:</p>
 <div class="table-wrapper"><table><thead><tr><th>Phase</th><th>Goal</th><th>How</th></tr></thead><tbody>
-<tr><td><strong>1 — Cast wide</strong></td><td>Capture everything relevant</td><td>Items flow into Zotero <code>_inbox</code> from three sources: (1) the feedreader (<code>feedreader-score.py</code>) scores RSS/YouTube/podcast feeds daily and produces a sorted HTML reader and Atom feed; (2) items shared directly via the iOS share sheet; (3) manual additions from desktop/email/notes</td></tr>
+<tr><td><strong>1 — Cast wide</strong></td><td>Capture everything relevant</td><td>Items flow into Zotero <code>_inbox</code> from three sources: (1) the feedreader (<code>feedreader-score.py</code>) scores RSS/YouTube/podcast feeds daily and produces three sorted Atom feeds; (2) items shared directly via the iOS share sheet; (3) manual additions from desktop/email/notes</td></tr>
 <tr><td><strong>2 — Filter</strong></td><td>You decide what enters the vault</td><td><code>index-score.py</code> ranks inbox items by semantic similarity to your library; <code>summarize_item.py</code> (using the qwen3.5:9b fallback model) generates a Phase-2 preview for mid-range items; you give a <strong>Go</strong> or <strong>No-go</strong></td></tr>
 <tr><td><strong>3 — Process</strong></td><td>Approved items become a canonical bundle</td><td>On <strong>Go</strong>, <code>build-zotero-bundle.py</code> assembles a canonical bundle at <code>raw/{citekey}__{itemKey}.md</code> — verbatim metadata, notes, annotations, and full text. That bundle is the intake artifact, and it is where Phase 3 ends</td></tr>
 </tbody></table>
@@ -198,13 +201,13 @@
 <h2 id="tools-required"><a class="header" href="#tools-required">Tools required</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Tool</th><th>Role</th><th>Local / Cloud</th></tr></thead><tbody>
 <tr><td><a href="https://www.zotero.org">Zotero</a></td><td>Reference manager and central inbox</td><td>Local</td></tr>
-<tr><td><a href="https://github.com/zotero-mcp">Zotero MCP</a></td><td>Connects Claude Code to your Zotero library via local API</td><td>Local</td></tr>
+<tr><td><a href="https://pypi.org/project/zotero-mcp-server/">Zotero MCP</a></td><td>Builds the search index of your library; optionally connects Claude Code to it</td><td>Local</td></tr>
 <tr><td><a href="https://obsidian.md">Obsidian</a></td><td>Markdown-based note-taking and knowledge base</td><td>Local</td></tr>
 <tr><td><a href="https://ollama.ai">Ollama</a></td><td>Local language model for offline tasks</td><td>Local</td></tr>
 <tr><td><a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a></td><td>Download YouTube transcripts and podcast audio</td><td>Local</td></tr>
 <tr><td><a href="https://github.com/ggerganov/whisper.cpp">whisper.cpp</a></td><td>Local speech-to-text transcription for podcasts</td><td>Local</td></tr>
 <tr><td><a href="https://netnewswire.com">NetNewsWire</a></td><td>RSS reader for academic and non-academic feeds</td><td>Local</td></tr>
-<tr><td><a href="https://claude.ai/claude-code">Claude Code</a></td><td>AI assistant that orchestrates the workflow; generative work runs through your configured backend</td><td>Depends on backend + assistant mode — see <a href="reference/privacy.html">Privacy overview</a></td></tr>
+<tr><td><a href="https://claude.ai/claude-code">Claude Code</a></td><td>Optional: AI assistant that orchestrates the workflow; generative work runs through your configured backend</td><td>Depends on backend + assistant mode — see <a href="reference/privacy.html">Privacy overview</a></td></tr>
 </tbody></table>
 </div>
 <p>With the default <code>olw</code> backend, only orchestration instructions are sent to the Anthropic API; all generative work is handled locally by mistral-small:22b (with qwen3.5:9b as a fallback for Phase-2 previews). A vault can instead be configured with a cloud backend, which sends bundle content to that provider's API — see the <a href="reference/privacy.html">privacy overview</a>. Separately, for a single step you can ask Claude Code for maximum quality; this is a mode of the assistant, not a command-line flag — none of the scripts accept <code>--hd</code>. Claude then reads the source itself and sends it to the Anthropic API (Claude Sonnet 4.6) only after you confirm, and never on a vault marked confidential. Reference data, notes, and transcriptions always stay local unless a cloud backend is configured.</p>

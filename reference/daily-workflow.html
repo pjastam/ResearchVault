@@ -180,13 +180,16 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="activating-the-skill--daily-workflow"><a class="header" href="#activating-the-skill--daily-workflow">Activating the skill &amp; daily workflow</a></h1>
+<blockquote>
+<p><strong>This page describes the optional Claude Code layer.</strong> The chain itself runs without it; for the route with <code>pipeline.py</code> and the review page, see the <a href="https://github.com/pjastam/ResearchVault/blob/main/RUNBOOK.md#first-run">RUNBOOK</a>. Below, <code>path/to/ResearchVault</code> is wherever you cloned the repository.</p>
+</blockquote>
 <h2 id="activating-the-research-workflow-skill"><a class="header" href="#activating-the-research-workflow-skill">Activating the research workflow skill</a></h2>
 <p>The skill is a markdown file that tells Claude Code how to behave during research sessions. One-time installation:</p>
 <pre><code class="language-bash"># Create the skills folder in your vault
-mkdir -p ~/Documents/ResearchVault/.claude/skills
+mkdir -p path/to/ResearchVault/.claude/skills
 
 # Copy the skill file to the vault
-cp SKILL.md ~/Documents/ResearchVault/.claude/skills/
+cp SKILL.md path/to/ResearchVault/.claude/skills/
 </code></pre>
 <p>Then add the following line to your <code>CLAUDE.md</code> (at the bottom):</p>
 <pre><code class="language-markdown">## Active skills
@@ -198,7 +201,7 @@ cp SKILL.md ~/Documents/ResearchVault/.claude/skills/
 <p>Once everything is set up, the daily workflow is straightforward. The feedreader runs automatically — no action required.</p>
 <ol>
 <li><strong>Browse the filtered feeds in NetNewsWire</strong> (the three type-specific Atom feeds, synced through FreshRSS). Items are sorted by relevance score. Send interesting ones to Zotero <code>_inbox</code> via the Zotero browser extension or iOS app. Press 👎 on clearly off-topic items to give a negative signal to the learning loop. There is no longer an HTML reader — <code>generate_html()</code> was removed on 18 Apr 2026 and NetNewsWire plus FreshRSS took its place.</li>
-<li><strong>Open Terminal in your vault:</strong> <code>cd ~/Documents/ResearchVault &amp;&amp; claude</code></li>
+<li><strong>Open Terminal in your vault:</strong> <code>cd path/to/ResearchVault &amp;&amp; claude</code></li>
 <li><strong>Activate the skill:</strong> type <code>/research</code> or "start research workflow"</li>
 <li>Claude Code asks an intake question and guides you interactively from there</li>
 </ol>
@@ -210,7 +213,7 @@ cp SKILL.md ~/Documents/ResearchVault/.claude/skills/
 </li>
 <li>
 <p>Open Terminal, navigate to your vault, and start Claude Code:</p>
-<pre><code class="language-bash">cd ~/Documents/ResearchVault
+<pre><code class="language-bash">cd path/to/ResearchVault
 claude
 </code></pre>
 </li>
