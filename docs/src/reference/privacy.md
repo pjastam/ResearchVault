@@ -1,25 +1,45 @@
 # Privacy overview
 
-| Component | Data local? | Notes |
+## What the chain sends out
+
+The intake chain (`bin/pipeline.py`, the server, `inbox-drain.py`) keeps your library, the
+bundles, the scores and the transcripts on your Mac. It makes these outside connections:
+
+| Connection | What is sent | When | How to switch it off |
+|---|---|---|---|
+| The feeds in your feed list | An ordinary request for each feed URL | Every `intake` | Remove the feed |
+| Publication pages of institutional (PURE) feeds | A request for the page of the listed publication, to read its abstract | Scoring such a feed | Remove the feed |
+| YouTube | The video id, to fetch its transcript | Scoring a YouTube item, once per video | Do not install `youtube-transcript-api` |
+| Crossref | The DOI; your contact address if `RESEARCHVAULT_CONTACT` is set | Enriching an inbox item that has a DOI | — |
+| Unpaywall | The DOI and your contact address | Same; skipped when no contact address is set | Leave `RESEARCHVAULT_CONTACT` unset |
+| The publisher or site of an inbox item | A request for the open-access PDF, or for the page itself (metadata and a snapshot) | Enriching an inbox item | — |
+| The audio host of a podcast episode | A download of the episode | Only when you run `attach-transcript.py` | — |
+| zotero.org | Item changes, through the Zotero web API | Only with `ZOTERO_ACCESS=web` | Keep the default: changes to `_inbox` go through Zotero's local API with a local key |
+
+Embedding (Ollama), transcription (whisper.cpp), the search index (zotero-mcp, ChromaDB) and
+the bundles involve no outside connection. Zotero's own sync with zotero.org, if you enabled
+it, is a setting of Zotero and not of this chain.
+
+## Optional layers
+
+| Layer | Data local? | Notes |
 |---|---|---|
-| Zotero + local API | ✅ Fully | Runs on `localhost`, no cloud |
-| Zotero MCP + Web API | ⚠️ Partially | Read operations local; removing items from `_inbox` uses the Zotero Web API — item metadata (URL, title, type) goes to zotero.org |
-| Obsidian vault | ✅ Fully | Regular files on your Mac |
-| Ollama + mistral-small:22b | ✅ Fully | Primary local model runs on M4; used by olw for compile; default for all generative tasks |
-| Ollama + Qwen3.5:9b | ✅ Fully | Fallback model only (Phase-2 previews via `summarize_item.py`); runs locally on M4 |
-| yt-dlp | ✅ Fully | Scraping executed locally |
-| whisper.cpp | ✅ Fully | Transcription locally on M4 via Metal |
-| NetNewsWire | ✅ Fully | RSS data stored locally, no account |
-| FreshRSS (Docker) | ✅ Fully | Self-hosted on Home Assistant Green (always-on); read/unread sync stays on your Tailscale network |
-| feedreader (score/server/learn) | ✅ Fully | Runs locally; scoring uses local ChromaDB embeddings |
-| ttyd | ✅ Fully | Browser terminal runs locally on Mac mini |
-| olw (obsidian-llm-wiki) | ✅ Fully | Ingest/compile/review run locally; compile uses local mistral-small:22b via `wiki.toml` |
+| FreshRSS on your own server | ✅ Yours | The scored headlines of the three feeds are stored on the machine where you run FreshRSS |
+| An external sync service instead of FreshRSS | ❌ No | The scored headlines go to that service |
+| Tailscale, inside your tailnet | ✅ Fully | The feeds and the review page are reachable from your own devices only |
+| Tailscale Funnel | ⚠️ Public | The three feeds are readable by anyone who knows the URL; the review page and its API are not (they answer 404 to Funnel traffic) |
+| A notification command (`RESEARCHVAULT_NOTIFY`) | Depends | The chain passes a title and a message without item titles or keys to the command you configured |
+| A local wiki backend (olw) | ✅ Fully | Ingest, compile and review run on a local model |
+| A cloud wiki backend | ❌ No | Bundle content goes to that provider's API — see below |
 | Claude Code — orchestration | ⚠️ Partially | Workflow instructions and metadata go to the Anthropic API; **source content must not** |
-| Claude Code — maximum-quality mode | ⚠️ Partially | Only on explicit request: Claude reads the source itself and sends prompt + source content to the Anthropic API (Claude Sonnet 4.6). This is an assistant mode, not a script flag — see below |
+| Claude Code — maximum-quality mode | ⚠️ Partially | Only on explicit request: Claude reads the source itself and sends prompt + source content to the Anthropic API. This is an assistant mode, not a script flag — see below |
+
+The rest of this page concerns the last four rows: what a wiki backend and Claude Code can
+send out, and the guardrails around them.
 
 ## The content privacy rule
 
-The most important privacy boundary in this workflow is not which tools you use — it is **whether source content appears in Claude Code's context**.
+When you use Claude Code, the most important privacy boundary is not which tools you use — it is **whether source content appears in Claude Code's context**.
 
 Claude Code communicates with the Anthropic API in every session. This is unavoidable: it is how the orchestration layer works. What you can control is whether the *content* of your papers, transcripts, or articles gets included in that communication.
 

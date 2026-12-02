@@ -1,15 +1,17 @@
 # Activating the skill & daily workflow
 
+> **This page describes the optional Claude Code layer.** The chain itself runs without it; for the route with `pipeline.py` and the review page, see the [RUNBOOK](https://github.com/pjastam/ResearchVault/blob/main/RUNBOOK.md#first-run). Below, `path/to/ResearchVault` is wherever you cloned the repository.
+
 ## Activating the research workflow skill
 
 The skill is a markdown file that tells Claude Code how to behave during research sessions. One-time installation:
 
 ```bash
 # Create the skills folder in your vault
-mkdir -p ~/Documents/ResearchVault/.claude/skills
+mkdir -p path/to/ResearchVault/.claude/skills
 
 # Copy the skill file to the vault
-cp SKILL.md ~/Documents/ResearchVault/.claude/skills/
+cp SKILL.md path/to/ResearchVault/.claude/skills/
 ```
 
 Then add the following line to your `CLAUDE.md` (at the bottom):
@@ -28,7 +30,7 @@ From that point on, the skill is active as soon as you open Claude Code in your 
 Once everything is set up, the daily workflow is straightforward. The feedreader runs automatically — no action required.
 
 1. **Browse the filtered feeds in NetNewsWire** (the three type-specific Atom feeds, synced through FreshRSS). Items are sorted by relevance score. Send interesting ones to Zotero `_inbox` via the Zotero browser extension or iOS app. Press 👎 on clearly off-topic items to give a negative signal to the learning loop. There is no longer an HTML reader — `generate_html()` was removed on 18 Apr 2026 and NetNewsWire plus FreshRSS took its place.
-2. **Open Terminal in your vault:** `cd ~/Documents/ResearchVault && claude`
+2. **Open Terminal in your vault:** `cd path/to/ResearchVault && claude`
 3. **Activate the skill:** type `/research` or "start research workflow"
 4. Claude Code asks an intake question and guides you interactively from there
 
@@ -40,7 +42,7 @@ You do not need to know exactly what you are looking for — the skill is design
 2. Open Terminal, navigate to your vault, and start Claude Code:
 
    ```bash
-   cd ~/Documents/ResearchVault
+   cd path/to/ResearchVault
    claude
    ```
 

@@ -71,9 +71,22 @@ Check the status of the database:
 zotero-mcp db-status
 ```
 
-## 4d. Set up a Zotero API key (required for write access)
+## 4d. Write access to Zotero
 
-The local Zotero API (port 23119) is read-only. To allow Claude Code to remove processed items from your `_inbox` collection automatically, you need a Zotero web API key with write access.
+Go and No-go change your `_inbox` collection, and enrichment adds metadata and attachments.
+Since Zotero 10 those writes go through the local API (port 23119) with a local key. Create it
+once:
+
+```bash
+zotero-mcp authorize-local
+```
+
+The key is stored in `~/.config/zotero-mcp/config.json`; nothing goes to zotero.org.
+
+### Optional: the Zotero web API
+
+Only needed when you want the scripts to work while Zotero is not running
+(`ZOTERO_ACCESS=web`). Item changes then go through zotero.org.
 
 **Create the key:**
 
@@ -101,10 +114,10 @@ export ZOTERO_LIBRARY_ID=your_library_id_here
 export ZOTERO_LIBRARY_TYPE=user
 ```
 
-Also create a `.env` file in your vault root (used by the helper scripts):
+Also create a `.env` file in the root of your clone (used by the scripts):
 
 ```bash
-cat > ~/Documents/ResearchVault/.env << EOF
+cat > path/to/ResearchVault/.env << EOF
 ZOTERO_API_KEY=your_api_key_here
 ZOTERO_LIBRARY_ID=your_library_id_here
 ZOTERO_LIBRARY_TYPE=user
