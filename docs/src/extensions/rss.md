@@ -37,7 +37,7 @@ fetched once per video.
 and put one URL per line (`#` starts a comment):
 
 ```
-https://www.nature.com/nature.rss
+https://example.org/journal/feed.xml
 https://www.youtube.com/feeds/videos.xml?channel_id=CHANNEL_ID
 https://example.org/podcast/feed.xml
 ```
