@@ -74,8 +74,12 @@ git rm -q -f plant.txt; treffers=0; : >"$TMP/d.uit"; PADEN=(. ':!tests/eindtoets
 if [ "$geplant" -ne 4 ]; then echo "(d) FAILED  the general patterns found $geplant of 4 planted traces"; mislukt=1; fi
 algemeen
 if [ -n "$SPOREN" ]; then
+  regel=0
   while IFS=$'\t' read -r naam re toegestaan; do
+    regel=$((regel + 1))
     case "$naam" in ''|'#'*) continue ;; esac
+    # An empty pattern matches every line: a line needs a tab between name and pattern.
+    if [ -z "$re" ]; then echo "(d) FAILED  traces file line $regel has no tab-separated pattern"; mislukt=1; continue; fi
     zoek "$naam" "$re" -i "$toegestaan"
   done <"$SPOREN"
 fi
