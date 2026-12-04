@@ -12,7 +12,9 @@ Instellingen (omgeving, of een regel NAAM=waarde in MACHINE_ENV):
     RESEARCHVAULT_EZPROXY  — voorvoegsel van de toegangsdienst van je bibliotheek; leeg = geen link
 """
 
+import functools
 import os
+import ssl
 from pathlib import Path
 
 CODE  = Path(__file__).resolve().parent   # hier staan de scripts
@@ -57,3 +59,14 @@ PYTHON = Path(os.environ.get("ZOTERO_PYTHON")
               or Path.home() / ".local" / "share" / "uv" / "tools" / "zotero-mcp-server" / "bin" / "python3")
 
 CONTACT = instelling("RESEARCHVAULT_CONTACT")
+
+
+@functools.lru_cache(maxsize=1)
+def ssl_context():
+    """Voor verbindingen met willekeurige sites: de wortelcertificaten van certifi, of None zonder dat pakket."""
+    # De bundel van macOS die Python leest loopt achter: een site met een nieuwere wortel faalde er sinds 28 nov 2026 op.
+    try:
+        import certifi
+    except ImportError:
+        return None  # urlopen neemt dan de standaard van Python
+    return ssl.create_default_context(cafile=certifi.where())

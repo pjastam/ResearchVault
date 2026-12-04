@@ -70,7 +70,8 @@ def _get(url: str, headers: dict = None, timeout: int = 30) -> bytes:
     h = {"User-Agent": UA}
     if headers:
         h.update(headers)
-    with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout,
+                                context=paden.ssl_context()) as r:
         return r.read()
 
 

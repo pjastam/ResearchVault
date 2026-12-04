@@ -255,7 +255,7 @@ def download_audio(url: str, dest: Path) -> bool:
     if re.search(r'\.(mp3|m4a|ogg|flac|wav)(\?|$)', url, re.IGNORECASE):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=300) as r, open(dest, "wb") as f:
+            with urllib.request.urlopen(req, timeout=300, context=paden.ssl_context()) as r, open(dest, "wb") as f:
                 while chunk := r.read(65536):
                     f.write(chunk)
             print(f"  Directe download: {dest.stat().st_size // 1024:,} KB", file=sys.stderr)

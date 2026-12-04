@@ -29,13 +29,13 @@ Downloader en parser zijn injecteerbaar en `feedparser` wordt lazy geïmporteerd
 zodat de tests op kale stdlib draaien zonder netwerk.
 """
 
-import functools
 import gzip
-import ssl
 import time
 import urllib.error
 import urllib.request
 import zlib
+
+import paden
 
 FETCH_OK = "ok"            # feed opgehaald, er zijn items
 FETCH_LEEG = "leeg"        # feed opgehaald en geparsed, maar zonder items
@@ -123,24 +123,13 @@ def _maybe_gunzip(raw):
     return salvaged or raw
 
 
-@functools.lru_cache(maxsize=1)
-def _ssl_context():
-    """De wortelcertificaten van certifi, als dat pakket er is; anders None (de standaard van Python)."""
-    # De bundel van macOS loopt achter: een feed met een nieuwere wortel faalde er sinds 28 nov 2026 op.
-    try:
-        import certifi
-    except ImportError:
-        return None
-    return ssl.create_default_context(cafile=certifi.where())
-
-
 def _default_downloader(url, timeout):
     """Haalt de ruwe feed-bytes op met een expliciete tijdslimiet."""
     req = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"},
     )
-    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=paden.ssl_context()) as resp:
         raw = resp.read()
     return _maybe_gunzip(raw)
 

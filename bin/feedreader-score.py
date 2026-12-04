@@ -319,7 +319,7 @@ def fetch_pure_metadata(url: str) -> dict:
             url,
             headers={"User-Agent": "Mozilla/5.0 (compatible; feedreader-score/1.0)"},
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15, context=paden.ssl_context()) as resp:
             html_text = resp.read().decode("utf-8", errors="replace")
         meta.update(_extract_pure_metadata_from_html(html_text))
     except Exception as exc:
