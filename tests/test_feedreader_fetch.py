@@ -231,7 +231,8 @@ class DefaultDownloaderTest(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_urlopen(req, timeout=None):
+        def fake_urlopen(req, timeout=None, context=None):
+            captured["context"] = context
             captured["headers"] = dict(req.header_items())
             captured["timeout"] = timeout
             return FakeResponse()
@@ -245,6 +246,8 @@ class DefaultDownloaderTest(unittest.TestCase):
 
         self.assertEqual(data, b"<feed/>")
         self.assertEqual(captured["timeout"], 9)
+        # met certifi een eigen context, zonder certifi de standaard van Python
+        self.assertIs(captured["context"], feedreader_fetch._ssl_context())
         headers = {k.lower(): v for k, v in captured["headers"].items()}
         self.assertEqual(headers.get("User-agent".lower()), USER_AGENT)
         self.assertIn("gzip", headers.get("Accept-encoding".lower(), ""))
