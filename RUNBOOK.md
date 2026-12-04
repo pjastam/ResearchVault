@@ -344,6 +344,7 @@ Each of the three feeds holds at most the 300 highest-scoring items. Items older
 | `check` says `MISSING` | A required part is absent | Fix what the line names and run `check` again |
 | `Zotero-collectie '_inbox' komt N keer voor …` and the run stops | The collection `_inbox` does not exist, or exists more than once, in your personal library | Create it, or rename the duplicate |
 | `… feedreader-list.txt niet gevonden` and exit 1 | No feed list | Step 3 of the first run |
+| One feed fails every run with `CERTIFICATE_VERIFY_FAILED` while `curl` fetches it | Python reads a certificate bundle that lacks a newer root | The scripts use the roots of `certifi` when that package is present (it comes with `zotero-mcp`); update `zotero-mcp` to get a newer `certifi` |
 | `intake` ends with exit code 3 | The score log is missing or empty while feeds already exist; the run stopped so that old items are not served as new | Restore `.claude/score_log.jsonl` from a backup. Never move or empty that file: it is how the chain knows what it has shown you. A deliberate reset: `FEEDREADER_ALLOW_EMPTY_LOG=1` |
 | `WAARSCHUWING: zotero update-db meldt - Errors: N` | N items were not embedded, usually because Ollama was not up yet | The next run retries them |
 | `WAARSCHUWING: guard vindt de update-db-samenvatting niet` | The output format of zotero-mcp changed | The outcome of that step is unknown; check `zotero-mcp db-status` |
