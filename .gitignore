@@ -1,0 +1,52 @@
+# macOS systeembestanden
+.DS_Store
+**/.DS_Store
+
+# Obsidian-instellingen (machine-specifiek, niet deelbaar)
+.obsidian/
+
+# Claude Code lokale instellingen (bevatten persoonlijke paden en IDs)
+.claude/settings.local.json
+.claude/*.local.md
+CLAUDE.local.md
+
+# NB: persoonlijke onderzoeksinhoud leeft in vault/ (zie vault/.gitignore) — de oude platte
+# root-dirs (notes/, daily/, craft/, projects/) zijn met de raw/→olw→wiki/-migratie verdwenen.
+
+# Feedreader — gegenereerde output en persoonlijke leesgeschiedenis
+.claude/score_log.jsonl
+.claude/skip_queue.jsonl
+.claude/go_queue.jsonl
+.claude/go_queue.held.jsonl
+.claude/inbox-removals.jsonl
+.claude/read_queue.jsonl
+.claude/star_queue.txt
+# Je eigen feedlijst; het voorbeeld is feedreader-list.example.txt
+.claude/feedreader-list.txt
+.claude/transcript_cache/
+.claude/article_cache/
+
+# PURE cache — gedeelde directory, niet in git
+.claude/pure_cache/
+
+# Back-catalog scout — runtime state (per-machine, niet deelbaar)
+.claude/backfill_state.json
+
+# olw werkmap (runtime/experimenten, niet deelbaar)
+.olw/
+
+# Python cache
+**/__pycache__/
+**/*.pyc
+
+# OPML-exports (persoonlijke abonnementsdata, al verwerkt in feedreader-list.txt)
+*.opml
+
+# Omgevingsbestand met sleutels (nooit committen)
+.env
+
+# Harness-scratch: git-worktrees en subagent-werkmappen (nooit committen)
+.claude/worktrees/
+
+# Syncthing configuratie (lokaal, apparaat-specifiek)
+.stignore

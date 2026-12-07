@@ -1,0 +1,61 @@
+# olw / kytmanov config voor de persoonlijke ResearchVault-wiki.
+# Punt-2-besluit (ontwerpsessie 2026-07-10): één sterk lokaal model, geen frontier.
+
+[models]
+# DE ENIGE MODELBRON (besluit A, 14 aug 2026). wiki-backend.toml droeg tot dan een
+# eigen `model`-sleutel die alleen tijdens ingest gold (via --fast-model) terwijl compile
+# dit bestand las — een half doorgevoerde wissel zette beide fasen stil op verschillende
+# modellen. Die sleutel is verwijderd; wijzig het model uitsluitend hier.
+fast = "mistral-small:22b"
+heavy = "mistral-small:22b"
+# fast = heavy: één geladen model → geen swap-thrash (compile wisselt fast/heavy af).
+#
+# Waar elk model wordt gebruikt (olw 0.8.5):
+#   fast  → ingest: chunk-analyse/conceptextractie · compile: het plan + stub-pagina's
+#   heavy → compile: de eigenlijke artikelgeneratie
+#   embed → niet gezet; olw's default is "nomic-embed-text". Inactief: de aanroep zit
+#           achter `if rag is not None` en de RAG-extra is niet geïnstalleerd, terwijl
+#           compile `rag=None` hardgecodeerd meekrijgt. Zetten heeft nu geen effect.
+
+[ollama]
+url = "http://localhost:11434"
+timeout = 1800                    # per-request (s); ruim, want prefill van grote 16k-context-concepten op mistral-small:22b kan traag zijn — een ReadTimeout crasht anders de héle compile (niet per-concept)
+fast_ctx = 16384                  # context window fast-model (tokens)
+heavy_ctx = 16384                 # gelijk aan fast_ctx → geen Ollama-herlaad bij één model (punt 2)
+
+[pipeline]
+auto_approve = false              # olw review = menselijke kwaliteitspoort
+auto_commit = false               # raw/ + wiki/ zijn gitignored → olw mag niet zelf committen
+auto_maintain = false
+watch_debounce = 3.0
+max_concepts_per_source = 8
+ingest_parallel = false           # true = parallelle chunks
+article_max_tokens = 16384        # zachte cap; auto-verlaagd om in context te passen
+# Gezet 16 aug 2026. olw legt naast article_max_tokens een tweede, onafhankelijke cap op
+# concept-drafts van 2400 tokens (default). In ronde 3 van de bake-off sneuvelde daardoor
+# 18% van de pagina's volledig — o.a. `Doel van Risicoverevening` en `Doelmatigheid van
+# zorg`, met als enige spoor één ERROR-regel tussen honderden logregels. De foutmelding
+# wijst bovendien naar article_max_tokens en dus naar de verkeerde knop. Deze waarde
+# schakelt de extra begrenzing uit; artikelen worden nu begrensd door article_max_tokens.
+concept_draft_soft_cap = "article_max_tokens"
+graph_quality_checks = true
+language = "nl"   # gezet 16 aug 2026 — zie hieronder
+#
+# WAT `language` WEL EN NIET DOET (vastgesteld 16 aug 2026 in de olw-broncode).
+# Het wordt uitsluitend gelezen in `pipeline/compile.py:103` en stuurt daarmee de taal van
+# de ARTIKELTEKST. `pipeline/ingest.py` raakt het niet aan, dus de CONCEPTNAMEN blijven de
+# taal van de bron volgen. De cross-linguale fragmentatie los je hier dus niet mee op.
+#
+# Waarom nu wél gezet: zonder deze regel kiest olw de taal per artikel op basis van de
+# brontaal-meerderheid. Bij een Nederlands concept met overwegend Engelstalige bronnen
+# levert dat een pagina met Nederlandse titel en Engelse tekst — in ronde 3 van de bake-off
+# opende `Risicoverevening.md` met "The main goal of risk equalization is...". Voor een
+# Nederlandstalige onderzoeksvault is dat onbruikbaar, ongeacht welk model je kiest.
+#
+# LET OP (vastgesteld 14 aug 2026): handmatig aliassen toevoegen aan brugconcepten
+# repareert de graaf wél achteraf, maar voorkomt NIET dat een volgende ingest opnieuw een
+# losse pagina aanmaakt. `_normalize_concepts` dedupt tegen `db.list_all_concept_names()`
+# — alleen canonieke namen, nooit de aliastabel. Bewijs: "Doelmatigheid van zorg" droeg
+# 'efficiency of care' al als alias en één dag later ontstond "Efficiency" alsnog.
+# Cross-linguale convergentie hangt daarmee volledig aan het fast-model, dat de bestaande
+# conceptnamen in zijn prompt krijgt. Zie de bake-off (E1) voor de modelkeuze hierop.

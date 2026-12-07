@@ -1,0 +1,3 @@
+dir = "vault"
+format = "text"
+hints = false

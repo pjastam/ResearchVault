@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(*)",
+      "Glob(*)",
+      "Grep(*)",
+      "WebFetch(*)",
+      "WebSearch(*)",
+      "Bash(yt-dlp*)",
+      "Bash(whisper-cli*)",
+      "Bash(ollama*)",
+      "Bash(zotero-mcp search:*)",
+      "Bash(zotero-mcp:*)",
+      "Bash(zotero-mcp db-status:*)",
+      "Bash(curl*localhost*)",
+      "Bash(/YOUR-PATH/.local/share/uv/tools/zotero-mcp-server/bin/python3*)",
+      "Bash(grep -n \"^def \\|^class \" /YOUR-PATH/.local/share/uv/tools/zotero-mcp-server/lib/python3.*/site-packages/zotero_mcp/semantic_search.py*)",
+      "Bash(ZOTERO_LOCAL=true ZOTERO_LIBRARY_ID=YOUR-LIBRARY-ID /YOUR-PATH/.local/share/uv/tools/zotero-mcp-server/bin/python3*)"
+    ]
+  }
+}

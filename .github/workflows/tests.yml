@@ -1,0 +1,42 @@
+name: tests
+
+# De paden stonden hier tot 28 aug 2026 als een handmatige lijst van 24 bestanden. Die
+# liep achter: feedreader_core.py stond er niet in (juist het bestand dat de suite brak),
+# en na het hernoemen van test_attach_transcript.py wees een regel naar een bestand dat
+# niet meer bestond. Een glob over alle Python in bin/ en tests/ kan niet verlopen; logs, HTML
+# en JSON blijven er buiten, zodat een gewijzigd score_log.jsonl geen run uitlokt.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bin/**/*.py'
+      - 'tests/**/*.py'
+      - '.github/workflows/tests.yml'
+  pull_request:
+    paths:
+      - 'bin/**/*.py'
+      - 'tests/**/*.py'
+      - '.github/workflows/tests.yml'
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    strategy:
+      # Beide versies kunnen naast elkaar in gebruik zijn: 3.14 als de Python die de
+      # scripts standaard krijgen (bijvoorbeeld via Homebrew), 3.12 als die van de
+      # zotero-mcp-server-venv waaronder attach-transcript.py zijn subprocessen start.
+      # De CI stond tot 28 aug 2026 op 3.11, terwijl 3.14 ongetest bleef.
+      #
+      # Het verschil is niet theoretisch: Python 3.14 stelt sinds PEP 649 de evaluatie
+      # van annotaties uit. Een annotatie die op 3.12 een ontbrekende module aanraakt,
+      # blijft op 3.14 onopgemerkt. Zo kan een kapotte import onzichtbaar blijven op
+      # een machine die alleen 3.14 draait.
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: PYTHONPATH=bin python3 -m unittest discover -s tests -p 'test_*.py' -v
