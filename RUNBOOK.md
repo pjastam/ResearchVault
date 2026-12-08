@@ -122,7 +122,7 @@ Two things to know before step 6:
   [Without a wiki backend](#without-a-wiki-backend); the chain then stops at `raw/`.
 
 *What has been run:* `check`, the test suite and `intake --dry-run` run on a fresh clone with an
-empty home directory (`tests/eindtoets.sh`). The server settings of step 5 and the two launchd
+empty home directory (`tests/eindtoets.sh`<!--verify: path=tests/eindtoets.sh-->). The server settings of step 5 and the two launchd
 examples below are verified on the author's Mac. The complete route on a clean machine with an
 empty Zotero library has not been run yet.
 
@@ -404,14 +404,14 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 
 | Path | What |
 |---|---|
-| `bin/pipeline.py` | Runs the chain: `intake`, `learn`, `check`, `--dry-run` |
+| `bin/pipeline.py`<!--verify: path=bin/pipeline.py--> | Runs the chain: `intake`, `learn`, `check`, `--dry-run` |
 | `bin/feedreader-score.py`, `feedreader-learn.py` | Score feeds; the learning loop |
-| `bin/feedreader-server.py`, `bin/inbox.html` | Serves the feeds and the review page |
-| `bin/inbox-drain.py` | Carries out Go, No-go, summarise and refresh |
+| `bin/feedreader-server.py`<!--verify: path=bin/feedreader-server.py-->, `bin/inbox.html` | Serves the feeds and the review page |
+| `bin/inbox-drain.py`<!--verify: path=bin/inbox-drain.py--> | Carries out Go, No-go, summarise and refresh |
 | `bin/index-score.py` | Scores the items in `_inbox` |
 | `bin/enrich-inbox.py` | Adds metadata and open-access PDFs to new inbox items |
 | `bin/build-zotero-bundle.py` | Writes the bundle for one Zotero item |
-| `bin/paden.py` | The one place where paths and settings are defined |
+| `bin/paden.py`<!--verify: path=bin/paden.py--> | The one place where paths and settings are defined |
 | `feedreader-list.example.txt` | Example feed list |
 | `.claude/feedreader-list.txt` | Your feed list (not in git) |
 | `.claude/score_log.jsonl` | Everything the chain has scored, with its labels (not in git) |
