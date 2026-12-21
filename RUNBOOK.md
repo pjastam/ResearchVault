@@ -370,6 +370,17 @@ threshold with consequences: per candidate threshold the number of starred items
 those ended up in Zotero, precision, coverage and lift over the base rate. It recommends a
 value only when the evidence carries one. The thresholds live in `bin/feedreader_core.py`.
 
+Two rules when you test or change the chain:
+
+- **Never test on the score log itself.** Use a copy or a separate folder. The log is the whole
+  de-duplication: a run that finds it empty or moved serves old items as new. Marking items as
+  read in bulk in the feed reader is not a harmless clean-up either: after a day each one counts
+  as a rejection, and a label cannot be undone.
+- **A time rule may filter the message, never steer the fetching.** A threshold such as "skip
+  these feeds before nine" builds an assumption about someone else's schedule into the code. When
+  that assumption quietly stops being true, the chain skips work without anyone noticing. Keep
+  fetching and the chain corrects itself.
+
 Each run writes only the items it has not shown before, at most the 300 highest-scoring per
 feed. Items older than 30 days (365 for feeds from the academic publishers listed in
 `ACADEMIC_FEED_PATTERNS` in `bin/feedreader-score.py`) are left out.
