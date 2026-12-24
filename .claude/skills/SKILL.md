@@ -83,28 +83,15 @@ Na elke stap: bevestig het resultaat (pad/tellingen uit het JSON-statusobject) e
 
 ---
 
-### 6. Maximale kwaliteitsmodus — alleen op expliciete aanvraag
+### 6. Alleen lokaal — geen cloudmodus
 
-Standaard verloopt de volledige workflow lokaal. De concept-extractie en synthese lopen via **de backend (nu olw op `mistral-small:22b`)**; de fase-2-previews (`summarize_item.py`) en losse verwerkingsstappen (`ollama-generate.py`) via een lokaal model (default Qwen3.5:9b, of MLX via `LLM_BACKEND=mlx`). Geen data verlaat je machine voor redeneer- of schrijftaken.
+De volledige workflow verloopt lokaal. De concept-extractie en synthese lopen via **de backend (nu olw op `mistral-small:22b`)**; de fase-2-previews (`summarize_item.py`) en losse verwerkingsstappen (`ollama-generate.py`) via een lokaal model (default Qwen3.5:9b, of MLX via `LLM_BACKEND=mlx`). Geen data verlaat je machine voor redeneer- of schrijftaken.
 
-**Uitzondering — maximale kwaliteit (`--hd`):** `--hd` is géén echte vlag. Er is geen Anthropic-codepad in `summarize_item.py` of `ollama-generate.py`; die scripts praten uitsluitend met een lokaal model en accepteren `--hd` niet. Het is een **gedragsmodus van de assistent**: vraagt de gebruiker expliciet om maximale kwaliteit, dan slaat Claude Code het helper-script voor die ene stap over, leest de bron zélf en genereert het resultaat via de Anthropic API (Claude Sonnet 4.6). Dit betekent dat de prompt én de meegestuurde tekst (transcriptinhoud, paperinhoud) naar de Anthropic API gaan. **De backend draait lokaal zolang `locality = "local"` in `wiki-backend.toml` staat** — deze modus verandert daar niets aan; de wiki-synthese blijft op de geconfigureerde backend (nu `mistral-small:22b`).
+**Er is geen uitzondering.** De vroegere afspraak `--hd` ("maximale kwaliteit": de assistent leest de bron zelf en verwerkt die met een cloudmodel, na bevestiging) is op 24 dec 2026 vervallen. Broninhoud (transcripten, papers, artikelen) gaat nooit naar een cloudmodel, ook niet op verzoek en ook niet na bevestiging.
 
-**Hoe de gebruiker dit activeert** — dit zijn formuleringen tégen Claude Code, geen argumenten die aan een script worden doorgegeven:
-
-| Formulering | Effect |
-|---|---|
-| `beoordeel inbox --hd` | Claude Code maakt de fase-2-samenvattingen zelf via Claude Sonnet 4.6, i.p.v. `summarize_item.py` op het lokale model |
-| `transcript [URL] --hd` / `podcast [URL] --hd` | Claude Code doet de losse verwerkingsstap zelf via Claude Sonnet 4.6, i.p.v. `ollama-generate.py` |
-| "gebruik maximale kwaliteit" / "gebruik Sonnet" | Idem — alternatieve formuleringen |
-
-**Gedragsregels bij `--hd`:**
-
-1. Meld altijd vóór uitvoering dat de cloud-API wordt ingezet: "Je gebruikt de maximale kwaliteitsmodus. De inhoud van [bron] wordt naar de Anthropic API gestuurd. Doorgaan?"
-2. Wacht op bevestiging — voer de Sonnet-aanroep pas uit na expliciete `ja` of `ok`.
-3. Gebruik Claude Sonnet 4.6 dan als directe generatiemotor voor die helper-stap.
-4. Na afronding: bevestig welk model is gebruikt in de statusmelding, bijv. "Samenvatting aangemaakt via Claude Sonnet 4.6."
-5. **Nooit** automatisch terugvallen op Sonnet als het lokale model niet beschikbaar is — meld dat Ollama niet bereikbaar is en vraag of de gebruiker expliciet wil overschakelen.
-6. **Nooit op een vertrouwelijke vault.** Bevat de vault een `.confidential`-marker of staat `confidential = true` in `wiki-backend.toml`, dan is de maximale-kwaliteitsmodus verboden — ongeacht wat de gebruiker vraagt. Dit is een conventie, geen mechanisch slot: de dispatcher ziet dit pad niet, dus de regel moet hier gehandhaafd worden. Meld het en bied het lokale alternatief aan.
+1. Vraagt de gebruiker om `--hd`, "maximale kwaliteit" of een cloudmodel voor een bron: meld dat die modus is vervallen en draai de stap lokaal.
+2. Lees een bron nooit zelf om hem samen te vatten; gebruik het helper-script, dat alleen een status teruggeeft.
+3. Is het lokale model niet bereikbaar: meld dat en stel de stap uit. Val nooit terug op een cloudmodel.
 
 ---
 
@@ -323,7 +310,7 @@ Na ontvangst van `{"status": "ok", "path": "vault/.cache/_summary_ITEMKEY.md"}`:
    ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/zotero-remove-from-inbox.py ITEMKEY
    ```
 
-> **Fallback (losse stap):** ontbreekt de bijlage-route, dan kan het transcript via `fetch-fulltext.py ITEMKEY .cache/{video_id}.txt` naar `.cache/` en desgewenst lokaal verwerkt worden met `ollama-generate.py` (`--backend ollama|mlx`; voor maximale kwaliteit vraag je Claude Code er expliciet om — er is géén `--hd`-vlag op dit script) — nooit `cat`/`print` op de volledige inhoud.
+> **Fallback (losse stap):** ontbreekt de bijlage-route, dan kan het transcript via `fetch-fulltext.py ITEMKEY .cache/{video_id}.txt` naar `.cache/` en desgewenst lokaal verwerkt worden met `ollama-generate.py` (`--backend ollama|mlx`; er is geen cloudpad, zie § 6) — nooit `cat`/`print` op de volledige inhoud.
 
 ### Type 4: Podcast ophalen en verwerken
 
@@ -427,11 +414,9 @@ Navigatie, zoeken en link-management lopen via **hyalo** (geen LLM). De cross-li
 | "score feeds" of "run feedreader" | Draai `feedreader-score.py` handmatig |
 | "drempeladvies" | Draai `feedreader-learn.py` en toon drempeladvies |
 | "beoordeel inbox" of "filter inbox" | Start type 0: haal `_inbox` op uit Zotero, geef per item een Go/No-go beoordeling (samenvatting via `summarize_item.py`, volledig lokaal) |
-| "beoordeel inbox --hd" | Start type 0 met Claude Sonnet 4.6 voor de samenvattingen (na bevestiging) |
 | "verwerk recente papers" | Start type 1 (raw → backend → wiki, lokaal via `mistral-small:22b`) |
 | "zoek op [thema]" | Start type 2 met opgegeven thema |
 | "transcript [URL]" | Start type 3 met de opgegeven URL; transcript-bijlage → raw → backend; slaat Zotero `_inbox` over |
-| "transcript [URL] --hd" | Start type 3; de losse `ollama-generate.py`-fallback via Claude Sonnet 4.6 (na bevestiging) |
 | "podcast [URL]" | Start type 4: transcribeer via whisper.cpp → bijlage → raw → backend; slaat Zotero `_inbox` over |
 | "rss [URL of item]" | Start type 5 voor het opgegeven item |
 | "synthese over [thema]" | Start type 6 (via de compile/review-stap van de backend) |
