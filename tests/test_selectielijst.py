@@ -269,6 +269,25 @@ class Toevoegen(unittest.TestCase):
         self.assertEqual([uit[i["id"]]["key"] for i in (a, b, c)], ["OUDOUDOU", "DOIDOIDO", "NIEUWNEW"])
         self.assertEqual(verzoek.call_count, 1)
 
+    def test_auteurs_eerst_opgezocht_en_een_storing_houdt_niets_tegen(self):
+        maker = {"creatorType": "author", "firstName": "A.", "lastName": "Jansen"}
+        gezocht = []
+
+        def zoek(doi):
+            gezocht.append(doi)
+            if doi == "10.1/stuk":
+                raise OSError
+            return [maker]
+        verzoek = mock.Mock(return_value=json.dumps({"success": {"0": "NIEUWNEW"}}).encode())
+        items = [item(1, 60, doi="10.1/a"), item(2, 60, doi="10.1/stuk"), item(3, 60),
+                 item(4, 60, doi="10.1/b", auteurs=["Bekend"]), item(5, 60, doi="10.1/c")]
+        with mock.patch("sys.stderr"):
+            uit = toevoegen.voeg_toe(items, "INBOX", {}, {"10.1/c": "BESTAAND"}, verzoek, zoek)
+        self.assertEqual(gezocht, ["10.1/a", "10.1/stuk"])
+        self.assertTrue(all(u.get("key") for u in uit.values()))
+        verstuurd = [json.loads(c.kwargs["data"])[0].get("creators") for c in verzoek.call_args_list]
+        self.assertEqual(verstuurd, [[maker], None, None, [{"creatorType": "author", "name": "Bekend"}]])
+
     def test_gedeelde_link_wijst_geen_andere_aflevering_aan(self):
         i = item(1, 60, guid="x", gedeelde_link=True)
         self.assertIsNone(toevoegen.zoek_bestaand(i, {"voorbeeld.nl/1": "OUDOUDOU"}, {}))
