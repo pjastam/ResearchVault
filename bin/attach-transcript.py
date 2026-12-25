@@ -253,6 +253,10 @@ def get_podcast_audio_url(url: str) -> str | None:
 
 def download_audio(url: str, dest: Path) -> bool:
     """Download audio via yt-dlp (YouTube e.d.) of directe urllib-download (MP3/M4A-URL)."""
+    # Het adres komt uit een feed: `--exec …` zou yt-dlp als optie lezen, `file://` leest lokaal.
+    if not re.match(r"https?://", url, re.IGNORECASE):
+        print("  Geen webadres; niet gedownload.", file=sys.stderr)
+        return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Directe download voor bekende audio-extensies (geen ffmpeg nodig)
     if re.search(r'\.(mp3|m4a|ogg|flac|wav)(\?|$)', url, re.IGNORECASE):
@@ -269,7 +273,7 @@ def download_audio(url: str, dest: Path) -> bool:
     # Overige URLs (YouTube, SoundCloud, etc.) via yt-dlp (vereist ffmpeg)
     result = subprocess.run(
         ["/opt/homebrew/bin/yt-dlp", "-x", "--audio-format", "mp3",
-         "-o", str(dest), url],
+         "-o", str(dest), "--", url],
         capture_output=True, text=True,
     )
     if result.returncode != 0:
