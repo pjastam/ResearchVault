@@ -9,7 +9,8 @@ Biedt ook een REST API voor de inbox-review HTML-pagina (/inbox):
   GET  /api/inbox/items     → gecombineerde scores + itemlijst (momentopnamen)
   GET  /api/inbox/summary/{key} → samenvatting van één item
   GET  /api/inbox/jobs      → status van de jobs van inbox-drain.py
-  POST /api/inbox/go|nogo|summarize|refresh → verzoek in de wachtrij
+  GET  /api/inbox/selections → de blokken van de selectielijst
+  POST /api/inbox/go|nogo|summarize|refresh|select → verzoek in de wachtrij
 
 Deze server kan via een publieke tunnel aan het internet hangen en raakt Zotero daarom niet
 aan: hij leest momentopnamen en schrijft verzoeken in `go_queue.jsonl`. Het werk doet
@@ -32,6 +33,7 @@ from pathlib import Path
 
 SERVE_DIR  = Path.home() / ".local" / "share" / "feedreader-serve"
 import paden
+import selectielijst
 
 PORT       = int(os.environ.get("FEEDREADER_PORT", "8765"))   # override voor test-instance
 BIND       = os.environ.get("FEEDREADER_BIND", "")           # leeg = alle interfaces; testinstantie: 127.0.0.1
@@ -167,12 +169,21 @@ _JOB_PREFIX = {"go": "", "summarize": "sum_", "nogo": "nogo_"}
 
 def zet_in_wachtrij(op: str, key: str, pad: Path | None = None) -> None:
     """Voegt één verzoek toe. Alleen handeling en sleutel: de verwerker vertrouwt niets anders."""
-    regel = json.dumps({"op": op, "key": key, "ts": time.time()})
+    _schrijf_regel({"op": op, "key": key}, _JOB_PREFIX[op] + key if op in _JOB_PREFIX else None, pad)
+
+
+def zet_selectie_in_wachtrij(verzoek: dict, pad: Path | None = None) -> None:
+    """Voegt een keuze toe die `selectielijst.lees_verzoek` al op vorm heeft getoetst."""
+    _schrijf_regel({"op": "select", **verzoek}, "sel_" + verzoek["levering"], pad)
+
+
+def _schrijf_regel(data: dict, job_key: str | None, pad: Path | None) -> None:
+    regel = json.dumps({**data, "ts": time.time()})
     with _wachtrij_lock:
         with (pad or GO_QUEUE).open("a", encoding="utf-8") as f:
             f.write(regel + "\n")
-        if op in _JOB_PREFIX:
-            _in_wachtrij[_JOB_PREFIX[op] + key] = time.time()
+        if job_key:
+            _in_wachtrij[job_key] = time.time()
 
 
 def lees_jobs(pad: Path | None = None) -> dict:
@@ -248,6 +259,8 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         elif path.startswith("/api/inbox/summary/"):
             key = path[len("/api/inbox/summary/"):]
             self._handle_inbox_summary(key)
+        elif path == "/api/inbox/selections":
+            self._handle_selections()
         elif path == "/api/inbox/jobs":
             self._handle_inbox_jobs()
         elif path.endswith(".xml"):
@@ -290,6 +303,8 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
             self._handle_summarize(data)
         elif path == "/api/inbox/refresh":
             self._handle_refresh()
+        elif path == "/api/inbox/select":
+            self._handle_select(data)
         else:
             self._respond_json(404, {"error": "Not found"})
 
@@ -397,8 +412,11 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         self._leg_neer(op, key)
 
     def _leg_neer(self, op: str, key: str):
+        self._schrijf_wachtrij(lambda: zet_in_wachtrij(op, key))
+
+    def _schrijf_wachtrij(self, schrijf):
         try:
-            zet_in_wachtrij(op, key)
+            schrijf()
         except OSError as exc:
             print(f"[inbox] wachtrij niet schrijfbaar: {exc}", file=sys.stderr)
             self._respond_json(500, {"error": "The queue is not writable"})
@@ -417,6 +435,29 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
     def _handle_refresh(self):
         """Vraagt de verwerker de itemlijst opnieuw uit Zotero te halen."""
         self._leg_neer("refresh", "")
+
+    # ── Selectielijst ─────────────────────────────────────────────────────────
+
+    def _handle_selections(self):
+        """De blokken van de selectielijst, elk met de portie die nu aan de beurt is."""
+        try:
+            blokken = selectielijst.alle_porties()
+        except OSError as exc:
+            print(f"[inbox] selectielijst onleesbaar: {exc}", file=sys.stderr)
+            self._respond_json(503, {"error": "The selection list is not readable"})
+            return
+        self._respond_json(200, {"blocks": blokken})
+
+    def _handle_select(self, data: dict):
+        """Legt één klik neer: wat getoond en wat gekozen is. inbox-drain.py toetst het opnieuw."""
+        verzoek = selectielijst.lees_verzoek(data)
+        if verzoek is None:
+            self._respond_json(400, {"error": "Invalid selection"})
+            return
+        if lees_jobs()["jobs"].get("sel_" + verzoek["levering"], {}).get("status") in ("pending", "running"):
+            self._respond_json(409, {"error": "This list is still being processed"})
+            return
+        self._schrijf_wachtrij(lambda: zet_selectie_in_wachtrij(verzoek))
 
     # ── Bestaande routes ──────────────────────────────────────────────────────
 

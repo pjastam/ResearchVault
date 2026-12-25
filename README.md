@@ -16,7 +16,7 @@ Three phases, each with a clear owner:
 | Phase | What happens | Who decides |
 |---|---|---|
 | **1 — Cast wide** | Feeds are fetched and scored by similarity to your library. Your feed reader shows them sorted by score. Whatever you save — from the feeds, a browser or the share sheet — lands in the Zotero collection `_inbox` | The score ranks; you pick |
-| **2 — Filter** | A review page lists `_inbox`, ranked, with a Go and a No-go button per item | You |
+| **2 — Filter** | A review page lists `_inbox`, ranked, with a Go and a No-go button per item. A second view offers [selection lists](RUNBOOK.md#selection-lists): the history of a source, and high-scoring items you missed | You |
 | **3 — Process** | A Go writes a bundle to `vault/raw/`: metadata, abstract, your notes and annotations, and the full text, verbatim | Nobody; it is mechanical |
 
 A learning loop compares the scores with what you actually kept, and tells you when the

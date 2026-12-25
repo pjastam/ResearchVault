@@ -32,6 +32,10 @@ CLAUDE.local.md
 # Back-catalog scout — runtime state (per-machine, niet deelbaar)
 .claude/backfill_state.json
 
+# Selectielijst: leveringen en jouw keuzes (persoonlijk)
+.claude/selecties/
+.claude/selectie_keuzes.jsonl
+
 # olw werkmap (runtime/experimenten, niet deelbaar)
 .olw/
 

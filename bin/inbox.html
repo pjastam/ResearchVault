@@ -233,6 +233,25 @@
     border-radius: 50%; animation: spin 0.8s linear infinite;
     margin-bottom: 12px;
   }
+  /* Selectielijst */
+  #btn-view {
+    background: #334155; color: #f8fafc; border: none; border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; cursor: pointer;
+  }
+  .sel-head { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+  .sel-note { font-size: 13px; color: var(--sub); margin-bottom: 10px; }
+  .sel-sub  { font-size: 13px; font-weight: 600; color: var(--sub); margin: 16px 0 4px; }
+  .sel-item { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .sel-item input { width: 24px; height: 24px; flex: 0 0 auto; margin-top: 2px; }
+  .sel-body { flex: 1; min-width: 0; }
+  .sel-title { display: block; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  .sel-meta { font-size: 12px; color: var(--sub); margin: 4px 0 6px; overflow-wrap: anywhere; }
+  .sel-body details { font-size: 13px; color: #374151; margin-bottom: 6px; }
+  .merk {
+    padding: 6px 12px; border: 1px solid var(--border); border-radius: 14px;
+    background: var(--card); color: var(--text); font-size: 13px; cursor: pointer; margin-right: 6px;
+  }
+  .merk[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
@@ -241,6 +260,7 @@
 <header>
   <div class="header-row">
     <h1>📥 Inbox review</h1>
+    <button id="btn-view" onclick="wisselWeergave()">📋 Selection lists</button>
     <span id="counter">—</span>
     <button id="btn-refresh" onclick="ververs()" title="Fetch _inbox from Zotero again">↻</button>
   </div>
@@ -259,6 +279,8 @@
 <div id="scorestatus"></div>
 <div id="progress-bar"><div id="progress-fill" style="width:0%"></div></div>
 
+<main id="selections" style="display:none"></main>
+
 <main id="main">
   <div class="state-msg">
     <div class="spinner"></div>
@@ -272,6 +294,8 @@
 let items   = [];   // gecombineerde lijst van /api/inbox/items
 let current = 0;    // index in items
 let skipped = new Set();
+let blokken = [];         // blokken van /api/inbox/selections
+let keuze   = {};         // blok-id → { aan: Set van item-ids, merk: {item-id: "vak"|"breed"} }
 let decided = new Set();  // keys waarvoor Go of No-go is gegeven
 
 // Het adres waarvan de pagina zelf geladen is, zodat een testinstantie op een andere poort
@@ -298,7 +322,6 @@ async function boot() {
       return;
     }
     renderCurrent();
-    pollJobs();
   } catch (e) {
     showError("Cannot reach the server: " + e.message);
   }
@@ -688,6 +711,7 @@ function pollJobs() {
       const res  = await fetch(`${BASE}/api/inbox/jobs`);
       const data = await res.json();
       renderStatusBar(data.counts || {}, data.jobs || {}, data.paused);
+      volgSelecties(data.jobs || {});
     } catch (_) {}
   }, 5000);
 }
@@ -991,8 +1015,159 @@ document.addEventListener("click", e => {
   }
 });
 
+// ── Selectielijsten ───────────────────────────────────────────────────────────
+// Elk blok is één levering van één gereedschap. Eén klik handelt af wat er in beeld staat:
+// aangevinkt gaat naar Zotero, de rest geldt als getoond en niet gekozen.
+
+let toonSelecties = false;
+let wachtend = new Map();   // blok-id → is de klik al aangekomen? Tot dan zegt een jobstatus iets over de vorige
+
+function wisselWeergave() {
+  toonSelecties = !toonSelecties;
+  document.getElementById("selections").style.display = toonSelecties ? "" : "none";
+  for (const id of ["main", "search-wrap", "progress-bar", "scorestatus", "counter"]) {
+    document.getElementById(id).style.display = toonSelecties ? "none" : "";
+  }
+  if (toonSelecties) document.getElementById("bulk-bar").style.display = "none";
+  else updateBulkBar();
+  werkKnopBij();
+  if (toonSelecties) laadSelecties();
+}
+
+function werkKnopBij() {
+  document.getElementById("btn-view").textContent = toonSelecties
+    ? "📥 Inbox" : `📋 Selection lists${blokken.length ? ` (${blokken.length})` : ""}`;
+}
+
+async function laadSelecties() {
+  const el = document.getElementById("selections");
+  try {
+    const res  = await fetch(`${BASE}/api/inbox/selections`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    blokken = data.blocks || [];
+    for (const b of blokken) {
+      // Vinkjes alleen vooraf zetten bij een nieuwe portie, niet over een halve keuze heen.
+      const ids = b.items.map(i => i.id).join();
+      if (!keuze[b.id] || keuze[b.id].ids !== ids) keuze[b.id] = { ids, aan: new Set(b.aangevinkt), merk: {} };
+    }
+    werkKnopBij();
+    renderSelecties();
+  } catch (e) {
+    el.innerHTML = `<div class="state-msg"><span class="emoji">⚠️</span>${esc("Cannot load the selection lists: " + e.message)}</div>`;
+  }
+}
+
+function renderSelecties() {
+  document.getElementById("selections").innerHTML = blokken.length
+    ? blokken.map(renderBlok).join("")
+    : `<div class="state-msg"><span class="emoji">📭</span>No selection lists. Nothing to choose.</div>`;
+}
+
+function renderBlok(b) {
+  if (b.fout) {
+    return `<div class="card"><div class="sel-head">${esc(b.id)}</div>
+      <div class="sel-note job-error">⚠️ This list is unreadable.</div></div>`;
+  }
+  const bezig  = wachtend.has(b.id);
+  const gewoon = b.items.filter(i => !i.greep), greep = b.items.filter(i => i.greep);
+  const tijd   = new Date(b.tijdstip).toLocaleDateString(undefined, { dateStyle: "medium" });
+  return `<div class="card">
+    <div class="sel-head">${esc(b.naam)}</div>
+    <div class="sel-note">${esc(b.soort)} · ${esc(tijd)}${b.rest ? ` · ${b.rest} more after this` : ""}</div>
+    ${b.vraag ? `<div class="sel-note">Question: ${esc(b.vraag)}</div>` : ""}
+    ${b.uitkomst ? `<div class="sel-note">Outcome: ${esc(b.uitkomst)}</div>` : ""}
+    ${gewoon.map(i => renderKeuze(b, i)).join("")}
+    <div class="sel-sub">🎲 Random pick from the low scores</div>
+    ${greep.length ? greep.map(i => renderKeuze(b, i)).join("") : `<div class="sel-note">None: this list has no low scores left to pick from.</div>`}
+    <div class="actions">
+      <button class="btn btn-go" id="knop-${b.id}" ${bezig ? "disabled" : ""}
+              onclick="verstuurKeuze('${b.id}')">${bezig ? "⏳ Processing…" : knopTekst(b)}</button>
+    </div>
+  </div>`;
+}
+
+function renderKeuze(b, i) {
+  const k = keuze[b.id];
+  const kleur = i.score >= b.groen ? "🟢" : i.score >= b.geel ? "🟡" : "🔴";
+  const meta = [i.bron !== b.naam ? i.bron : "", i.datum, i.titel_only ? "⚠️ scored on title only" : ""].filter(Boolean);
+  const merk = (waarde, tekst) => `<button class="merk" id="merk-${b.id}-${i.id}-${waarde}"
+    aria-pressed="${k.merk[i.id] === waarde}" onclick="zetMerk('${b.id}','${i.id}','${waarde}')">${tekst}</button>`;
+  return `<div class="sel-item">
+    <input type="checkbox" id="vink-${b.id}-${i.id}" aria-label="${esc(i.titel)}"
+           ${k.aan.has(i.id) ? "checked" : ""} onchange="zetVink('${b.id}','${i.id}',this.checked)">
+    <div class="sel-body">
+      <a class="sel-title" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.titel)}</a>
+      <div class="sel-meta">${kleur} ${i.score}${meta.length ? " · " + esc(meta.join(" · ")) : ""}</div>
+      ${i.samenvatting ? `<details><summary>Abstract</summary>${esc(i.samenvatting)}</details>` : ""}
+      ${merk("vak", "My field")}${merk("breed", "Broad")}
+    </div>
+  </div>`;
+}
+
+function knopTekst(b) {
+  const n = keuze[b.id].aan.size;
+  return n ? `✅ Go for ${n} item${n === 1 ? "" : "s"}` : `None of these ${b.items.length}`;
+}
+
+function zetVink(blok, id, aan) {
+  keuze[blok].aan[aan ? "add" : "delete"](id);
+  document.getElementById(`knop-${blok}`).textContent = knopTekst(blokken.find(b => b.id === blok));
+}
+
+function zetMerk(blok, id, waarde) {
+  const k = keuze[blok];
+  if (k.merk[id] === waarde) {
+    delete k.merk[id];   // het vinkje blijft staan
+  } else {
+    k.merk[id] = waarde;
+    document.getElementById(`vink-${blok}-${id}`).checked = true;
+    zetVink(blok, id, true);
+  }
+  for (const w of ["vak", "breed"]) {
+    document.getElementById(`merk-${blok}-${id}-${w}`).setAttribute("aria-pressed", k.merk[id] === w);
+  }
+}
+
+async function verstuurKeuze(id) {
+  const b = blokken.find(x => x.id === id), k = keuze[id];
+  if (!k.aan.size && !confirm(`Choose none of these ${b.items.length} items? They will not come back.`)) return;
+  wachtend.set(id, false);
+  renderSelecties();
+  try {
+    const res = await fetch(`${BASE}/api/inbox/select`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ levering: id, getoond: b.items.map(i => i.id), gekozen: [...k.aan], merk: k.merk }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    wachtend.set(id, true);
+    showToast(k.aan.size ? `✅ ${k.aan.size} on the way to Zotero` : "Recorded: none chosen");
+  } catch (e) {
+    wachtend.delete(id);
+    renderSelecties();
+    showToast("Error: " + e.message, true);
+  }
+}
+
+// Een blok blijft op slot tot de verwerker de keuze heeft vastgelegd; dan komt de volgende portie.
+function volgSelecties(jobs) {
+  let klaar = false;
+  for (const [id, aangekomen] of [...wachtend]) {
+    const job = jobs["sel_" + id];
+    if (!aangekomen || !job || job.status === "pending" || job.status === "running") continue;
+    wachtend.delete(id);
+    klaar = true;
+    if (job.status === "error") showToast("⚠️ " + (job.error || "The selection failed"), true);
+  }
+  if (klaar) laadSelecties();
+}
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 boot();
+pollJobs();        // los van boot(): ook bij een lege of onleesbare _inbox hebben de selectielijsten de status nodig
+laadSelecties();   // alleen voor het aantal op de knop; de lijst zelf verschijnt na een tik
 </script>
 </body>
 </html>

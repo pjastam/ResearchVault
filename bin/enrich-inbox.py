@@ -346,6 +346,8 @@ def enrich_item(item: dict) -> dict:
                 if mapped:
                     update[mapped] = v
                 # Geen geldig veld voor dit type → weglaten
+            elif k == "creators" and item_type == "podcast":
+                pass  # Zotero kent bij een podcast geen maker van het type 'author'
             elif k in ("volume", "issue", "pages") and item_type not in (
                 "journalArticle", "magazineArticle", "newspaperArticle"
             ):
@@ -461,7 +463,8 @@ def main():
             skipped += 1
         else:
             errors.append({"key": result["key"], "error": result.get("error", "?")})
-        time.sleep(1.5)  # Beleefd jegens externe APIs en Zotero Web API rate limit
+        if result["status"] != "skipped":   # overslaan doet geen verzoek
+            time.sleep(1.5)  # Beleefd jegens externe APIs en Zotero Web API rate limit
 
     storing = systematische_fout(enriched, errors)
     print(json.dumps({

@@ -17,6 +17,9 @@ Gebruik:
     inbox-drain.py --vrijgeven   voer de door de rem vastgehouden No-go's alsnog uit
     inbox-drain.py --weggooien   gooi de vastgehouden No-go's weg
 
+Een keuze op de selectielijst (`select`) gaat over items die nog niet in Zotero staan. Daarvoor geldt
+dezelfde regel: het verzoek noemt alleen een levering en ids, titel en link komen uit die levering.
+
 Stdout: alleen een JSON-statusobject (privacy-grens). Details gaan naar stderr.
 """
 
@@ -52,6 +55,7 @@ TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 
 OPS            = ("go", "nogo", "summarize", "refresh")
 MAX_REGELS     = 200      # de server is publiek: een volgeschreven wachtrij mag geen uren werk geven
+MAX_SELECTIES  = 20       # keuzes per ronde, elk hooguit selectielijst.MAX_IDS items
 REM_AANTAL     = 25       # No-go's ...
 REM_VENSTER    = 600      # ... per zoveel seconden, gemeten op het eigen herstellogboek
 JOB_BEWAARTIJD = 7 * 86400
@@ -61,6 +65,7 @@ _YOUTUBE_RE = re.compile(r'(?:v=|youtu\.be/)([A-Za-z0-9_-]{11})')
 
 sys.path.insert(0, str(SCRIPT_DIR))
 from feedreader_identity import podcast_cache_ids  # noqa: E402
+import selectielijst  # noqa: E402
 
 
 def _log(msg: str) -> None:
@@ -91,11 +96,34 @@ def leeg_wachtrij(pad: Path) -> list[str]:
 def droogloop(pad: Path) -> dict:
     """Telt wat er in de wachtrij ligt, zonder hem te legen en zonder iets anders aan te raken."""
     regels = pad.read_text(encoding="utf-8").splitlines() if pad.exists() else []
+    selecties, regels, ongeldig = splits_selecties(regels)
     verzoeken, afgewezen = valideer(regels)
     telling = {op: 0 for op in ("go", "nogo", "summarize", "refresh")}
     for op, _ in verzoeken:
         telling[op] += 1
-    return {"status": "droog", **telling, "afgewezen": afgewezen}
+    return {"status": "droog", **telling, "select": len(selecties), "afgewezen": afgewezen + ongeldig}
+
+
+def splits_selecties(regels: list[str]) -> tuple[list[dict], list[str], int]:
+    """Haalt de keuzes van de selectielijst eruit: `(keuzes, overige regels, aantal ongeldig)`.
+
+    Bewust geen ontdubbeling per levering: twee klikken op hetzelfde blok zijn twee porties.
+    """
+    selecties, overig, ongeldig = [], [], 0
+    for regel in regels:
+        try:
+            data = json.loads(regel)
+        except json.JSONDecodeError:
+            data = None
+        if not isinstance(data, dict) or data.get("op") != "select":
+            overig.append(regel)
+            continue
+        verzoek = selectielijst.lees_verzoek(data)
+        if verzoek is None or len(selecties) >= MAX_SELECTIES:
+            ongeldig += 1
+        else:
+            selecties.append(verzoek)
+    return selecties, overig, ongeldig
 
 
 def valideer(regels: list[str]) -> tuple[list[tuple[str, str]], int]:
@@ -290,7 +318,8 @@ class Verwerker:
 
     def __init__(self, draai=_draai, inbox=haal_inbox, ingest=None, push=_push,
                  start_zotero=_start_zotero,
-                 jobs_pad=None, items_pad=None, removals_pad=None, held_pad=None):
+                 jobs_pad=None, items_pad=None, removals_pad=None, held_pad=None,
+                 selecties_map=None, keuzes_pad=None):
         self.draai, self.haal_inbox, self.push = draai, inbox, push
         self.start_zotero = start_zotero
         self.ingest = ingest or self._ingest
@@ -298,6 +327,8 @@ class Verwerker:
         self.items_pad    = items_pad or ITEMS
         self.removals_pad = removals_pad or REMOVALS
         self.held_pad     = held_pad or HELD
+        self.selecties_map = selecties_map or paden.SELECTIES
+        self.keuzes_pad    = keuzes_pad or paden.SELECTIE_KEUZES
         self.staat = self._lees_staat()
 
     # -- status -----------------------------------------------------------------
@@ -434,6 +465,72 @@ class Verwerker:
         # Een mislukte verwijdering zet een geslaagde Go niet terug naar `error`.
         fout = self._verwijder(key, "go")
         self._zet(key, "done", path=pad, **({"removal_error": fout} if fout else {}))
+
+    def selecteer(self, verzoek: dict) -> int:
+        """Eén klik op de selectielijst: gekozen items naar Zotero, daarna de keuze vastleggen.
+
+        Een keuze ligt pas vast als Zotero het item heeft. Wat mislukt, blijft op de lijst staan;
+        een herhaling vindt een item dat toch al was aangemaakt in Zotero terug. Geeft het aantal
+        items dat nieuw in `_inbox` kwam.
+        """
+        lid = verzoek["levering"]
+        job = f"sel_{lid}"
+        self._zet(job, "running")
+        try:
+            _, items = selectielijst.lees_levering(self.selecties_map / f"{lid}.jsonl")
+        except ValueError as fout:
+            _log(f"selectie {lid}: {fout}")
+            self._zet(job, "error", error="the selection list is missing or unreadable")
+            return 0
+        per_id = {i["id"]: i for i in items}
+        if not set(verzoek["getoond"]) <= set(per_id):
+            self._zet(job, "error", error="the selection does not match the list — reload the page")
+            return 0
+        # De eerst vastgelegde keuze geldt: een tweede klik op dezelfde portie verandert niets.
+        al = selectielijst.lees_keuzes(self.keuzes_pad)
+        nieuw = [i for i in verzoek["getoond"] if not al.intersection(per_id[i]["sleutels"])]
+        kies = [i for i in nieuw if i in verzoek["gekozen"]]
+
+        uitkomst = {}
+        if kies:
+            uitkomst = self._voeg_toe(lid, kies)
+            if uitkomst is None:
+                self._zet(job, "error", error="Zotero is not reachable or refused — nothing was recorded")
+                return 0
+        mislukt = 0
+        for i in nieuw:
+            merk = verzoek["merk"].get(i)
+            if i not in kies:
+                selectielijst.leg_keuze_vast(lid, per_id[i], False, merk, pad=self.keuzes_pad)
+            elif key := uitkomst.get(i, {}).get("key"):
+                selectielijst.leg_keuze_vast(lid, per_id[i], True, merk, key, pad=self.keuzes_pad)
+            else:
+                mislukt += 1
+        fout = f"{mislukt} item(s) not added to Zotero; they stay on the list" if mislukt else None
+        self._zet(job, "error" if fout else "done", error=fout)
+        return sum(1 for u in uitkomst.values() if u.get("nieuw"))
+
+    def ruim_onderbroken_op(self) -> None:
+        """Een keuze die nog op `running` staat terwijl wij het slot hebben, is halverwege afgebroken.
+        Zonder deze stap houdt die status het blok op de pagina uren op slot."""
+        for job, v in list(self.staat["jobs"].items()):
+            if job.startswith("sel_") and v.get("status") == "running":
+                self._zet(job, "error", error="processing was interrupted — choose again")
+
+    def _voeg_toe(self, lid: str, ids: list[str]) -> dict | None:
+        """Zet items in `_inbox`. Geeft per id de uitkomst, of None als er niets kon gebeuren."""
+        if not self.start_zotero():
+            return None
+        try:
+            r = self.draai("zotero-toevoegen.py", "--levering", lid, "--ids", ",".join(ids),
+                           mode="auto", timeout=300)
+            data = json.loads(r.stdout.strip() or "{}")
+        except (subprocess.TimeoutExpired, json.JSONDecodeError) as fout:
+            _log(f"toevoegen faalde voor {lid}: {type(fout).__name__}")
+            return None
+        if r.stderr:
+            _log(f"toevoegen {lid} (exit {r.returncode})\nstderr:\n{r.stderr}")
+        return data.get("items") if r.returncode == 0 and data.get("status") == "ok" else None
 
     # -- rondes -----------------------------------------------------------------
 
@@ -576,6 +673,7 @@ def main() -> int:
         return 0
     try:
         v = Verwerker()
+        v.ruim_onderbroken_op()
         if args.vrijgeven or args.weggooien:
             n = v.geef_vrij(uitvoeren=args.vrijgeven)
             v.schrijf_itemlijst(starten=args.vrijgeven)
@@ -589,9 +687,12 @@ def main() -> int:
             regels = leeg_wachtrij(QUEUE)
             if not regels:
                 break
+            selecties, regels, ongeldig = splits_selecties(regels)
             verzoeken, afgewezen = valideer(regels)
-            er_lag_iets = er_lag_iets or bool(verzoeken)
-            totaal["afgewezen"] += afgewezen
+            er_lag_iets = er_lag_iets or bool(verzoeken or selecties)
+            totaal["afgewezen"] += afgewezen + ongeldig
+            for selectie in selecties:
+                totaal["toegevoegd"] = totaal.get("toegevoegd", 0) + v.selecteer(selectie)
             for naam, n in v.verwerk(verzoeken).items():
                 totaal[naam] = totaal.get(naam, 0) + n
         lijst = v.schrijf_itemlijst(starten=er_lag_iets)

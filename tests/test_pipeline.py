@@ -69,6 +69,11 @@ class Leerloop(unittest.TestCase):
                                   "WAARSCHUWING: feedreader-learn gefaald (exit 1), wordt overgeslagen",
                                   "--- feedreader-learn klaar ---"])
 
+    def test_vangnet_alleen_na_een_geslaagde_leerloop(self):
+        rc, gedaan, regels = draai(pipeline.learn, {"selectie-gemist.py": 1})
+        self.assertEqual((rc, gedaan), (0, [("feedreader-learn.py", None), ("selectie-gemist.py", 300)]))
+        self.assertIn("WAARSCHUWING: selectie-gemist gefaald (exit 1), wordt de volgende keer opnieuw geprobeerd", regels)
+
 
 class BewakingUpdateDb(unittest.TestCase):
     def test_vier_uitkomsten(self):

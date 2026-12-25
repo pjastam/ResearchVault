@@ -353,3 +353,25 @@ def podcast_cache_ids(url: str) -> list[str]:
         kandidaten.append("https://" + url[len("http://"):])
     # dict.fromkeys houdt de volgorde: exacte treffer eerst.
     return list(dict.fromkeys(podcast_cache_id(u) for u in kandidaten))
+
+
+# ── Academische feeds ─────────────────────────────────────────────────────────
+
+ACADEMIC_FEED_PATTERNS = (
+    "pure.eur.nl",
+    "research.vu.nl",
+    "pubs.aeaweb.org",
+    "healthaffairs.org",
+    "biomedcentral.com",
+    "link.springer.com",
+    "journals.lww.com",
+    "rss.sciencedirect.com",
+    "onlinelibrary.wiley.com",
+    "rand.org/topics/health-and-health-care",
+    "esb.nu",
+    "mejudice.nl",
+)
+
+
+def is_academic_feed(feed_url: str) -> bool:
+    return any(pat in feed_url for pat in ACADEMIC_FEED_PATTERNS)

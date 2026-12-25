@@ -32,7 +32,7 @@ from freshrss_utils import (
     freshrss_starred_stream,
     freshrss_read_stream,
 )
-from zotero_utils import make_sqlite_copy
+from zotero_utils import get_zotero_titles, get_zotero_urls, in_zotero, make_sqlite_copy, normalize_title, MIN_TITLE_LENGTH
 from feedreader_core import THRESHOLD_STAR
 from feedreader_identity import canonical_url, dedupe_by_url
 from feedreader_labels import (
@@ -56,85 +56,6 @@ NNW_READ_LABEL_AFTER_DAYS = 1  # gelezen in NNW maar niet in Zotero → na 1 dag
 MIN_POSITIVES    = 30  # minimum positieven voor drempeladvies
 
 # ── Hulpfuncties ──────────────────────────────────────────────────────────────
-
-def get_zotero_urls(conn: sqlite3.Connection) -> set[str]:
-    """Haalt alle bekende URLs op uit Zotero, als canonieke sleutels.
-
-    Vroeg tot 16 aug 2026 ``itemAttachments.path`` op met ``LIKE 'http%'``. Dat
-    veld bevat echter bestandspaden (``/Users/…``, ``storage:…``) en nooit een
-    URL — de URL van zowel een item als een link-bijlage staat in ``itemData``
-    onder het veld ``url``. De query gaf daardoor altijd een lege set terug en
-    positief signaal 2 uit de signaalhiërarchie heeft nooit gevuurd.
-
-    Dat bleef onzichtbaar doordat signaal 3 (titelmatching) het grotendeels
-    opving: een dood signaal en een rustige dag zien er in de uitvoer identiek
-    uit (``✅ via URL: 0 nieuw gelabeld``). Regels die daardoor ten onrechte als
-    negatief gelabeld stonden, zet de herlabelpas in main() recht.
-
-    De URLs worden gecanonicaliseerd teruggegeven omdat de andere kant van de
-    vergelijking dat ook wordt: Zotero bewaart de URL zoals de browser hem na
-    redirects zag, de feedreader die uit de RSS-link. Zonder normalisatie
-    verschillen die twee op trackingparameters en afsluitende slashes.
-    """
-    cur = conn.execute("""
-        SELECT DISTINCT idv.value
-        FROM itemData idata
-        JOIN itemDataValues idv ON idv.valueID = idata.valueID
-        JOIN fields f           ON f.fieldID   = idata.fieldID
-        WHERE f.fieldName = 'url'
-          AND idv.value LIKE 'http%'
-          AND idata.itemID NOT IN (SELECT itemID FROM deletedItems)
-    """)
-    urls = set()
-    for (value,) in cur.fetchall():
-        key = canonical_url(value or "")
-        if key:
-            urls.add(key)
-    return urls
-
-
-def normalize_title(title: str) -> str:
-    """Normaliseert een titel voor vergelijking: lowercase + genormaliseerde whitespace."""
-    return " ".join(title.lower().split())
-
-
-MIN_TITLE_LENGTH = 15  # kortere titels worden niet gebruikt voor titelmatching
-
-
-def get_zotero_titles(conn: sqlite3.Connection) -> set[str]:
-    """Haalt genormaliseerde titels op van alle Zotero-items (geen bijlagen)."""
-    cur = conn.execute("""
-        SELECT DISTINCT idv.value
-        FROM itemData id
-        JOIN fields f ON f.fieldID = id.fieldID
-        JOIN itemDataValues idv ON idv.valueID = id.valueID
-        JOIN items i ON i.itemID = id.itemID
-        WHERE f.fieldName = 'title'
-          AND i.itemTypeID NOT IN (SELECT itemTypeID FROM itemTypes WHERE typeName = 'attachment')
-          AND id.itemID NOT IN (SELECT itemID FROM deletedItems)
-    """)
-    titles = set()
-    for (title,) in cur.fetchall():
-        if title and len(title) >= MIN_TITLE_LENGTH:
-            titles.add(normalize_title(title))
-    return titles
-
-
-def _in_zotero(entry: dict, zotero_urls: set[str], zotero_titles: set[str]) -> bool:
-    """Staat dit artikel in Zotero? URL-match vóór titelmatch.
-
-    Dit is de maatstaf voor het THRESHOLD_STAR-advies: de ster mag zichzelf niet
-    beoordelen, dus "was dit de moeite waard" wordt afgemeten aan of je het
-    daadwerkelijk hebt opgeslagen. Zelfde twee routes als positief signaal 2 en 3 in
-    de labellus, maar hier zonder de `continue` — een item mag beide dragen.
-    """
-    url = canonical_url(entry.get("url", ""))
-    if url and url in zotero_urls:
-        return True
-    titel = entry.get("title", "")
-    return (len(titel) >= MIN_TITLE_LENGTH
-            and normalize_title(titel) in zotero_titles)
-
 
 def load_log(path: Path) -> list[dict]:
     if not path.exists():
@@ -347,8 +268,19 @@ def main():
     newly_false_skip   = 0
     relabeled_url      = 0
 
+    per_link: dict[str, set] = {}
+    for entry in entries:
+        if entry.get("identity"):
+            per_link.setdefault(canonical_url(entry.get("url", "")), set()).add(entry["identity"])
+
     for entry in entries:
         url = canonical_url(entry.get("url", ""))
+
+        # Los van de labels en vóór elke `continue`: `read_in_nnw` ontbreekt bij alles wat al een
+        # label had, en de feedlezer bewaart de leesstatus niet eindeloos. selectie-gemist.py leest dit.
+        # Een link die meer afleveringen delen, zegt niet welke er gelezen is.
+        if url in fr_read and len(per_link.get(url, ())) < 2:
+            entry["read_seen"] = True
 
         # Harde stop. Een expliciete afwijzing blokkeert alle latere
         # signalen, inclusief een handmatig gezette ster. Het 👎 is het enige
@@ -492,7 +424,7 @@ def main():
     # maatstaf: de ster mag zichzelf niet beoordelen.
     artikelen = dedupe_by_url(entries)
     for e in artikelen:
-        e["zotero_hit"] = _in_zotero(e, zotero_urls, zotero_titles)
+        e["zotero_hit"] = in_zotero(e, zotero_urls, zotero_titles)
     rap = star_threshold_report(artikelen)
 
     print(f"\n📊 Advies voor THRESHOLD_STAR (nu {THRESHOLD_STAR})")

@@ -47,6 +47,7 @@ import numpy as np
 from feedreader_embed import maak_embedder
 from feedreader_fetch import fetch_feed
 from feedreader_identity import (
+    is_academic_feed,
     aflevering_url,
     canonical_url,
     digest_selectie,
@@ -116,20 +117,6 @@ EXIT_LOGBOEK = 3  # eigen exitcode, zodat een aanroepend batchscript hierop kan 
 MAX_AGE_DAYS_DEFAULT  = 30   # max leeftijd voor web/podcast/YouTube-items
 MAX_AGE_DAYS_ACADEMIC = 365  # max leeftijd voor academische publicaties
 
-ACADEMIC_FEED_PATTERNS = (
-    "pure.eur.nl",
-    "research.vu.nl",
-    "pubs.aeaweb.org",
-    "healthaffairs.org",
-    "biomedcentral.com",
-    "link.springer.com",
-    "journals.lww.com",
-    "rss.sciencedirect.com",
-    "onlinelibrary.wiley.com",
-    "rand.org/topics/health-and-health-care",
-    "esb.nu",
-    "mejudice.nl",
-)
 TRANSCRIPT_CACHE_DIR = paden.TRANSCRIPT_CACHE
 PURE_CACHE_DIR       = paden.PURE_CACHE
 PURE_FEED_PATTERNS   = ("pure.eur.nl", "research.vu.nl")
@@ -138,10 +125,6 @@ PURE_FEED_PATTERNS   = ("pure.eur.nl", "research.vu.nl")
 SHOWNOTES_MIN_LENGTH = 200
 
 # ── Hulpfuncties ──────────────────────────────────────────────────────────────
-
-def is_academic_feed(feed_url: str) -> bool:
-    return any(pat in feed_url for pat in ACADEMIC_FEED_PATTERNS)
-
 
 def is_pure_feed(feed_url: str) -> bool:
     return any(p in feed_url for p in PURE_FEED_PATTERNS)
@@ -1123,6 +1106,8 @@ def main():
             "score_raw":       item["score_raw"],
             "feed_name":       item["feed_name"],
             "source_type":     item["source_type"],
+            # Bepaalt hoe lang selectie-gemist.py wacht; aan het artikeladres is het niet altijd te zien.
+            "academic":        is_academic_feed(item["feed_url"]),
             "timestamp":       now.isoformat(),
             "text_length":     len(item["score_text"]),
             # De ster-drempel die op dit moment gold. feedreader-learn.py

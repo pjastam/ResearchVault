@@ -2,7 +2,8 @@
 """
 zotero_utils.py — Gedeelde Zotero SQLite-hulpfuncties
 =====================================================
-Gedeeld door feedreader-score.py, feedreader-learn.py, index-score.py en backfill-annotated.py.
+Gedeeld door feedreader-score.py, feedreader-learn.py, index-score.py, backfill-annotated.py en de
+scripts van de selectielijst.
 """
 
 import os
@@ -13,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from feedreader_core import WEIGHT_DEFAULT, WEIGHT_ANNOTATIONS
+from feedreader_identity import canonical_url
 
 
 KOPIE_POGINGEN = 3
@@ -146,3 +148,99 @@ def get_library_keys_with_weights(
             all_keys[row[0]] = float(WEIGHT_ANNOTATIONS)
 
     return all_keys
+
+
+def get_zotero_urls(conn: sqlite3.Connection) -> set[str]:
+    """Haalt alle bekende URLs op uit Zotero, als canonieke sleutels.
+
+    Vroeg tot 16 aug 2026 ``itemAttachments.path`` op met ``LIKE 'http%'``. Dat
+    veld bevat echter bestandspaden (``/Users/…``, ``storage:…``) en nooit een
+    URL — de URL van zowel een item als een link-bijlage staat in ``itemData``
+    onder het veld ``url``. De query gaf daardoor altijd een lege set terug en
+    positief signaal 2 uit de signaalhiërarchie heeft nooit gevuurd.
+
+    Dat bleef onzichtbaar doordat signaal 3 (titelmatching) het grotendeels
+    opving: een dood signaal en een rustige dag zien er in de uitvoer identiek
+    uit (``✅ via URL: 0 nieuw gelabeld``). Regels die daardoor ten onrechte als
+    negatief gelabeld stonden, zet de herlabelpas in main() recht.
+
+    De URLs worden gecanonicaliseerd teruggegeven omdat de andere kant van de
+    vergelijking dat ook wordt: Zotero bewaart de URL zoals de browser hem na
+    redirects zag, de feedreader die uit de RSS-link. Zonder normalisatie
+    verschillen die twee op trackingparameters en afsluitende slashes.
+    """
+    cur = conn.execute("""
+        SELECT DISTINCT idv.value
+        FROM itemData idata
+        JOIN itemDataValues idv ON idv.valueID = idata.valueID
+        JOIN fields f           ON f.fieldID   = idata.fieldID
+        WHERE f.fieldName = 'url'
+          AND idv.value LIKE 'http%'
+          AND idata.itemID NOT IN (SELECT itemID FROM deletedItems)
+    """)
+    urls = set()
+    for (value,) in cur.fetchall():
+        key = canonical_url(value or "")
+        if key:
+            urls.add(key)
+    return urls
+
+
+def normalize_title(title: str) -> str:
+    """Normaliseert een titel voor vergelijking: lowercase + genormaliseerde whitespace."""
+    return " ".join(title.lower().split())
+
+
+MIN_TITLE_LENGTH = 15  # kortere titels worden niet gebruikt voor titelmatching
+
+
+def get_zotero_titles(conn: sqlite3.Connection) -> set[str]:
+    """Haalt genormaliseerde titels op van alle Zotero-items (geen bijlagen)."""
+    cur = conn.execute("""
+        SELECT DISTINCT idv.value
+        FROM itemData id
+        JOIN fields f ON f.fieldID = id.fieldID
+        JOIN itemDataValues idv ON idv.valueID = id.valueID
+        JOIN items i ON i.itemID = id.itemID
+        WHERE f.fieldName = 'title'
+          AND i.itemTypeID NOT IN (SELECT itemTypeID FROM itemTypes WHERE typeName = 'attachment')
+          AND id.itemID NOT IN (SELECT itemID FROM deletedItems)
+    """)
+    titles = set()
+    for (title,) in cur.fetchall():
+        if title and len(title) >= MIN_TITLE_LENGTH:
+            titles.add(normalize_title(title))
+    return titles
+
+
+def in_zotero(entry: dict, zotero_urls: set[str], zotero_titles: set[str]) -> bool:
+    """Staat dit artikel in Zotero? URL-match vóór titelmatch.
+
+    Dit is de maatstaf voor het THRESHOLD_STAR-advies: de ster mag zichzelf niet
+    beoordelen, dus "was dit de moeite waard" wordt afgemeten aan of je het
+    daadwerkelijk hebt opgeslagen. Zelfde twee routes als positief signaal 2 en 3 in
+    de labellus, maar hier zonder de `continue` — een item mag beide dragen.
+    """
+    url = canonical_url(entry.get("url", ""))
+    if url and url in zotero_urls:
+        return True
+    titel = entry.get("title", "")
+    return (len(titel) >= MIN_TITLE_LENGTH
+            and normalize_title(titel) in zotero_titles)
+
+
+def zotero_items_per_veld(conn: sqlite3.Connection, veld: str) -> list[tuple[str, str]]:
+    """`(waarde, sleutel)` voor elk item met dit veld. Een bijlage telt als haar bovenliggende item;
+    wat in de prullenbak zit, telt niet."""
+    return conn.execute("""
+        SELECT idv.value, COALESCE(ouder.key, i.key)
+        FROM itemData idata
+        JOIN itemDataValues idv      ON idv.valueID = idata.valueID
+        JOIN fields f                ON f.fieldID = idata.fieldID
+        JOIN items i                 ON i.itemID = idata.itemID
+        LEFT JOIN itemAttachments ia ON ia.itemID = i.itemID
+        LEFT JOIN items ouder        ON ouder.itemID = ia.parentItemID
+        WHERE f.fieldName = ?
+          AND COALESCE(ouder.itemID, i.itemID) NOT IN (SELECT itemID FROM deletedItems)
+          AND i.itemID NOT IN (SELECT itemID FROM deletedItems)
+    """, (veld,)).fetchall()

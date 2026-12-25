@@ -2,7 +2,8 @@
 """Conductor for the intake chain: runs the steps in order, one log line per step.
 
     pipeline.py intake   update-db -> score snapshot -> inbox queue -> enrich -> score feeds
-    pipeline.py learn    the learning loop (run it after your feed reader has fetched)
+    pipeline.py learn    the learning loop, and once a week the missed-items list
+                         (run it after your feed reader has fetched)
     pipeline.py check    report what is missing on this machine; reads only, changes nothing
 
 Add --dry-run to intake or learn to print the commands without running them.
@@ -119,6 +120,10 @@ def learn() -> int:
     if rc:
         log(f"WAARSCHUWING: feedreader-learn gefaald (exit {rc}), wordt overgeslagen")
     log("--- feedreader-learn klaar ---")
+    if rc == 0:   # het vangnet leest de labels en de leesstatus die de leerloop net schreef
+        rc = stap([paden.PYTHON, CODE / "selectie-gemist.py"], 300)
+        if rc:
+            log(f"WAARSCHUWING: selectie-gemist gefaald (exit {rc}), wordt de volgende keer opnieuw geprobeerd")
     return 0
 
 

@@ -11,6 +11,7 @@ the individual tools (Zotero, Ollama, zotero-mcp) is covered by their own docume
 - [Settings](#settings)
 - [Running it automatically](#running-it-automatically)
 - [Optional layers](#optional-layers)
+- [Selection lists](#selection-lists)
 - [Reading the learning loop](#reading-the-learning-loop)
 - [When something goes wrong](#when-something-goes-wrong)
 - [File reference](#file-reference)
@@ -312,7 +313,9 @@ the learning loop.
     `localhost` and gets a 404.
   - The server never touches Zotero. It reads snapshots and writes requests to a queue;
     `inbox-drain.py` does the work as the owner of the library. From a request only the action
-    and the item key are used, and nothing happens to a key that is not in `_inbox`.
+    and the item key are used, and nothing happens to a key that is not in `_inbox`. A choice
+    on a [selection list](#selection-lists) names only a list and item ids; title and link come
+    from the list file on your own machine.
   - Consider running the server under a separate account that can write the two queue files
     and nothing else.
 
@@ -352,6 +355,37 @@ the session; the scripts return status objects only.
 `bin/attach-transcript.py` (YouTube and podcast transcripts, with whisper.cpp for audio) and
 `bin/backfill-scout.py` (scores the history of one source) describe their options in
 `--help` and in the docstring at the top of each file.
+
+## Selection lists
+
+The button **Selection lists** on the review page shows items that are not in Zotero yet, one
+block per source. Nothing enters Zotero without your click.
+
+| Block | Written by | When |
+|---|---|---|
+| The history of one source | `bin/backfill-scout.py` | When you run it; a second run tops up the same block |
+| "Missed, but scored high" | `bin/selectie-gemist.py`, part of `pipeline.py learn` | Once a week |
+
+- **What you see.** At most 25 items per block, highest score first; the rest follows after your
+  click. The ten highest green items are ticked in advance. Items scored on their title only are
+  at the bottom and never ticked in advance. Below them are up to five random items with a low
+  score, so that you can see what the score leaves out.
+- **What the button does.** Ticked items go to `_inbox` in Zotero and follow the normal review
+  from there. An item that is already in Zotero gets no second copy. Everything else in view is
+  recorded as "shown, not chosen" and does not come back; it does not count as a rejection.
+  Without a click nothing changes.
+- **My field / Broad** is an optional label per item. It is only stored with your choice.
+- **Missed** means: green, not in Zotero, not rejected, not read, and never shown on a list. An
+  ordinary article counts as missed after 14 days, an article from an academic publisher after
+  90 days. Each week the block is topped up to 25 items, highest score first; what does not make
+  it drops out after 30 days (365 for academic articles). An automatic star does not count as
+  something you did.
+  `$PY bin/selectie-gemist.py --tel` counts without writing anything.
+- **When Zotero cannot be reached**, nothing is recorded and the block stays, with an error. An
+  item that Zotero refuses stays on the list too; the reason is in the log of `inbox-drain.py`.
+
+Lists are in `.claude/selecties/`, your choices in `.claude/selectie_keuzes.jsonl`. Keep the
+second file: without it, everything you have already judged is shown again.
 
 ## Reading the learning loop
 
@@ -393,7 +427,7 @@ Two rules when you test or change the chain:
 
 Each run writes only the items it has not shown before, at most the 300 highest-scoring per
 feed. Items older than 30 days (365 for feeds from the academic publishers listed in
-`ACADEMIC_FEED_PATTERNS` in `bin/feedreader-score.py`) are left out.
+`ACADEMIC_FEED_PATTERNS` in `bin/feedreader_identity.py`) are left out.
 
 ## When something goes wrong
 
@@ -430,6 +464,8 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 | `bin/feedreader-server.py`<!--verify: path=bin/feedreader-server.py-->, `bin/inbox.html` | Serves the feeds and the review page |
 | `bin/inbox-drain.py`<!--verify: path=bin/inbox-drain.py--> | Carries out Go, No-go, summarise and refresh |
 | `bin/index-score.py` | Scores the items in `_inbox` |
+| `bin/selectielijst.py`<!--verify: path=bin/selectielijst.py--> | Reads and writes selection lists and choices |
+| `bin/selectie-gemist.py`, `bin/zotero-toevoegen.py` | Weekly list of missed items; adds chosen items to `_inbox` |
 | `bin/enrich-inbox.py` | Adds metadata and open-access PDFs to new inbox items |
 | `bin/build-zotero-bundle.py` | Writes the bundle for one Zotero item |
 | `bin/paden.py`<!--verify: path=bin/paden.py--> | The one place where paths and settings are defined |
@@ -437,6 +473,7 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 | `.claude/feedreader-list.txt` | Your feed list (not in git) |
 | `.claude/score_log.jsonl` | Everything the chain has scored, with its labels (not in git) |
 | `.claude/go_queue.jsonl`, `skip_queue.jsonl`, `star_queue.txt` | Queues between the server, the scorer and the workers (not in git) |
+| `.claude/selecties/`, `.claude/selectie_keuzes.jsonl` | Selection lists, and what you chose (not in git) |
 | `.claude/transcript_cache/` | Cache of transcripts and show notes (not in git) |
 | `vault/raw/` | The bundles: the output of the chain (not in git) |
 | `vault/wiki-backend.toml` | Which wiki backend receives the bundles |

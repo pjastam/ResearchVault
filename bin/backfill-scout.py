@@ -17,6 +17,9 @@ Bronnen (--source):
             whisper blijft post-Go). Dunne show notes (<200 tekens) → ⚠️-bucket.
 - scholar : feedparser + PURE-metadata; score = titel + abstract[:1000].
 
+Naast het rapport schrijft elke run een levering voor de selectielijst op de reviewpagina
+(zie selectielijst.py). In Zotero komt alleen wat je daar aanvinkt.
+
 Privacy: bron-/transcripttekst wordt NOOIT geprint; rapport + stdout bevatten alleen metadata.
 stdout = één JSON-object; voortgang naar stderr.
 
@@ -37,6 +40,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
@@ -44,6 +48,8 @@ from urllib.parse import unquote
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import paden  # noqa: E402
+import selectielijst  # noqa: E402
+from zotero_utils import get_zotero_titles, get_zotero_urls, in_zotero  # noqa: E402
 REPO_ROOT  = SCRIPT_DIR.parent
 REPORT_DIR = REPO_ROOT / "vault" / ".cache"          # gitignored
 STATE_FILE = paden.BACKFILL_STATE
@@ -307,15 +313,23 @@ def score_youtube(fr, model, profile, videos, channel_name, existing, enrich_top
 
 def enum_podcast(fr, feed_url, max_items):
     parsed = fr.feedparser.parse(feed_url, request_headers={"User-Agent": "Mozilla/5.0"})
+    links = Counter(fr.canonical_url(e.get("link", "")) for e in parsed.entries)
     items = []
     for e in parsed.entries[:max_items]:
+        # Zelfde keuze als feedreader-score.py: delen afleveringen één link, neem dan hun eigen pagina.
+        url, guid = e.get("link", ""), e.get("id", "") or ""
+        gedeeld = links[fr.canonical_url(url)] > 1
+        if gedeeld and (eigen := fr.aflevering_url(feed_url, guid)):
+            url, gedeeld = eigen, False
         desc = ""
         if e.get("content"):
             desc = fr.strip_html(e["content"][0].get("value", ""))
         elif e.get("summary"):
             desc = fr.strip_html(e.get("summary", ""))
+        encs = e.get("enclosures") or []
         items.append({"title": fr.strip_html(e.get("title", "(geen titel)")),
-                      "url": e.get("link", ""), "date": _entry_date(e),
+                      "url": url, "date": _entry_date(e), "guid": guid, "gedeelde_link": gedeeld,
+                      "audio_url": encs[0].get("href", encs[0].get("url", "")) if encs else "",
                       "_text": desc, "has_content": len(desc) >= fr.SHOWNOTES_MIN_LENGTH})
     return items, len(items) >= max_items
 
@@ -331,13 +345,15 @@ def enum_scholar(fr, feed_url, max_items, throttle):
             time.sleep(throttle)
         items.append({"title": fr.strip_html(e.get("title", "(geen titel)")),
                       "url": url, "date": meta.get("date_published", "") or _entry_date(e),
+                      "doi": meta.get("doi"), "auteurs": meta.get("authors"), "samenvatting": abstract,
                       "_text": abstract, "has_content": bool(abstract)})
     return items, len(items) >= max_items
 
 
 def score_simple(fr, model, profile, items, existing, limit, dedupe=True):
     # Canonieke URL: zie de toelichting in score_youtube().
-    keep = ([v for v in items if fr.canonical_url(v["url"]) not in existing]
+    keep = ([v for v in items if not existing.intersection(
+                fr.item_keys(v["url"], v.get("guid"), link_is_shared=v.get("gedeelde_link", False)))]
             if dedupe else list(items))
     skipped = len(items) - len(keep)
     _embed_and_score(fr, model, profile, keep, limit)
@@ -379,12 +395,12 @@ def write_report(source, target_name, enumerated, items, skipped, truncated, max
         lines += [f"> **Twee-traps:** alle video's titel-gescoord; transcript opgehaald voor de "
                   f"top-{enrich_top_n}. 🟢/🟡/🔴 = transcript-geverifieerd (titel + transcript[:3000], "
                   f"feedreader-pariteit). ⚠️ = titel-only. Labels: 🟢 ≥{th_green} · 🟡 "
-                  f"{th_yellow}–{th_green-1} · 🔴 <{th_yellow}. Suggesties — zet interessante items "
-                  f"handmatig in Zotero."]
+                  f"{th_yellow}–{th_green-1} · 🔴 <{th_yellow}. Suggesties — kiezen doe je op de "
+                  f"selectielijst van de reviewpagina."]
     else:
         lines += [f"> Score = titel + {content}[:{cfg['limit']}] (feedreader-pariteit). Labels: "
                   f"🟢 ≥{th_green} · 🟡 {th_yellow}–{th_green-1} · 🔴 <{th_yellow}. "
-                  f"Suggesties — zet interessante items handmatig in Zotero."]
+                  f"Suggesties — kiezen doe je op de selectielijst van de reviewpagina."]
         if source == "scholar":
             lines += ["> _De PURE-feed toont ~50 recente publicaties (geen diepere historie); "
                       "dit is een **geconsolideerde per-auteur ranking** t.o.v. je profiel — "
@@ -416,6 +432,48 @@ def write_report(source, target_name, enumerated, items, skipped, truncated, max
     path = REPORT_DIR / f"backfill-{source}-{_slug(target_name)}-{gen_date}.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+# ── Levering voor de selectielijst ─────────────────────────────────────────────
+
+def bekende_items(fr):
+    """Wat al in Zotero staat of eerder is afgewezen, hoort niet op de lijst."""
+    log_regels = []
+    if fr.LOG_FILE.exists():
+        for regel in fr.LOG_FILE.read_text(encoding="utf-8").splitlines():
+            try:
+                log_regels.append(json.loads(regel))
+            except json.JSONDecodeError:
+                continue
+    kopie = fr.make_sqlite_copy(fr.ZOTERO_SQLITE)
+    conn = sqlite3.connect(kopie)
+    try:
+        return selectielijst.bekende_items(log_regels, get_zotero_urls(conn), get_zotero_titles(conn), in_zotero)
+    finally:
+        conn.close()
+        os.unlink(kopie)
+
+
+def write_selection(fr, source, name, items, overslaan) -> int:
+    """Schrijft de levering. Geeft het aantal items dat op een keuze wacht."""
+    lijst = []
+    for v in items:
+        item = selectielijst.maak_item(
+            v["title"], v["url"], v["score"], source if source != "scholar" else "web",
+            guid=v.get("guid") or "", gedeelde_link=v.get("gedeelde_link", False),
+            titel_only=not v["has_content"], datum=v["date"], bron=name, doi=v.get("doi"),
+            auteurs=v.get("auteurs"), samenvatting=v.get("samenvatting"), academisch=source == "scholar")
+        if not item:
+            continue
+        lijst.append(item)
+        # Zonder dit adres kan attach-transcript.py een aflevering na de Go niet ophalen.
+        if v.get("audio_url") and v["score"] >= fr.THRESHOLD_YELLOW and not v.get("gedeelde_link"):
+            fr.cache_podcast_shownotes(fr.podcast_cache_id(v["url"]), v["title"], name, v["url"],
+                                       v["date"], v["_text"], v["audio_url"])
+    return selectielijst.schrijf_levering(
+        selectielijst.levering_id(source, name), {"soort": source, "naam": name}, lijst,
+        groen=fr.THRESHOLD_GREEN, geel=fr.THRESHOLD_YELLOW, overslaan=overslaan,
+        beoordeeld=selectielijst.lees_keuzes())
 
 
 # ── State ───────────────────────────────────────────────────────────────────────
@@ -506,6 +564,9 @@ def main() -> None:
                 and v["score"] >= fr.THRESHOLD_GREEN)
     log(f"       ✅ {green} 🟢 · {verified} geverifieerd · rapport: {report}")
 
+    wacht = write_selection(fr, args.source, name, items, bekende_items(fr))
+    log(f"       📋 {wacht} item(s) op de selectielijst")
+
     log("[3/3] State bijwerken...")
     state = load_state()
     state[f"{args.source}:{name}"] = {
@@ -518,7 +579,7 @@ def main() -> None:
     print(json.dumps({"status": "ok", "source": args.source, "target": name,
                       "blocked": block_flag["blocked"], "enumerated": enumerated,
                       "scored": len(items), "verified": verified, "fetched": fetched,
-                      "green": green, "report": str(report)}, ensure_ascii=False))
+                      "green": green, "selection": wacht, "report": str(report)}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

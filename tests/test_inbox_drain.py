@@ -342,7 +342,7 @@ class TestDroogEnLijst(MetMap):
         q = self.map / "q.jsonl"
         inhoud = "\n".join([regel("go"), regel("nogo"), regel("refresh", key=""), "geen json"]) + "\n"
         q.write_text(inhoud)
-        self.assertEqual(drain.droogloop(q), {"status": "droog", "go": 1, "nogo": 1, "summarize": 0,
+        self.assertEqual(drain.droogloop(q), {"status": "droog", "go": 1, "nogo": 1, "summarize": 0, "select": 0,
                                               "refresh": 1, "afgewezen": 1})
         self.assertEqual(q.read_text(), inhoud)
         self.assertEqual([p.name for p in self.map.iterdir()], ["q.jsonl"])
