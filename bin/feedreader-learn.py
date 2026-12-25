@@ -230,6 +230,11 @@ def main():
         print(f"     {len(skips)} skip-signaal(en) verwerkt, geen nieuwe markeringen.")
     else:
         print(f"     Geen nieuwe skip-signalen.")
+    meerduidig = [s for s in ongematcht if s.get("meerduidig")]
+    ongematcht = [s for s in ongematcht if not s.get("meerduidig")]
+    if meerduidig:
+        print(f"     ⚠️  {len(meerduidig)} skip-signaal(en) niet toegepast: het adres hoort "
+              f"bij meerdere items (podcast met één showpagina).")
     if ongematcht:
         # De queue is al geleegd, dus deze zijn weg. Melden in plaats van
         # verzwijgen: een 👎 dat nergens op matcht is een defect (verkeerde
@@ -273,35 +278,24 @@ def main():
         fr_auth, fr_post = freshrss_auth(fr_creds)
         if fr_auth:
             if queue_urls:
-                starred = freshrss_star_by_urls(fr_creds["url"], fr_auth, fr_post, queue_urls)
-                if starred < 0:
+                rest = freshrss_star_by_urls(fr_creds["url"], fr_auth, fr_post, queue_urls)
+                if rest is None:
                     print(f"     ⚠️  star-queue MISLUKT: reading-list niet op te halen; "
                           f"{len(queue_urls)} item(s) niet gesterd — queue blijft staan "
                           f"voor de volgende run.")
-                elif starred == len(queue_urls):
-                    print(f"     ⭐ {starred}/{len(queue_urls)} item(s) gestefd via star-queue.")
-                    # Pas legen ná succes. Tot 19 aug 2026 gebeurde dat
-                    # onvoorwaardelijk, dus een mislukte run gooide de kandidaten weg.
-                    STAR_QUEUE.unlink(missing_ok=True)
                 else:
-                    # Deelresultaat is géén succes. `freshrss_star_by_urls` slaat een
-                    # URL stil over als hij niet in de reading-list staat — precies wat
-                    # er gebeurt als de batch de queue leest vóórdat FreshRSS de feeds
-                    # heeft opgehaald. Tot 31 aug 2026 viel dat onder de else-tak en
-                    # werd de queue alsnog gewist: de auto-sterkandidaten van die dag
-                    # waren dan onherroepelijk weg, inclusief hun bijdrage aan het
-                    # THRESHOLD_STAR-advies. De queue blijft nu staan tot alles zit.
-                    #
-                    # Keerzijde: een URL die nooit meer in de reading-list verschijnt
-                    # (item uit het venster gelopen) blijft de queue bezetten. Dat is
-                    # bewust geaccepteerd — ontdubbelen gebeurt in read_star_queue() en
-                    # opnieuw sterren is idempotent. Wie dit exact wil, laat
-                    # freshrss_star_by_urls() de niet-geresolvede URLs teruggeven en
-                    # schrijft die terug; dat raakt freshrss_utils.py en valt buiten
-                    # deze reparatie.
-                    print(f"     ⚠️  star-queue DEELS: {starred}/{len(queue_urls)} item(s) "
-                          f"gestefd; de rest stond (nog) niet in de reading-list — "
-                          f"queue blijft staan voor de volgende run.")
+                    print(f"     ⭐ {len(queue_urls) - len(rest)}/{len(queue_urls)} item(s) "
+                          f"gestefd via star-queue.")
+                    # Alleen wat niet lukte blijft staan: een URL kan nog in de
+                    # reading-list verschijnen als FreshRSS de feeds later ophaalt. Wat
+                    # wél lukte gaat eruit, anders zet elke run een ster terug die de
+                    # gebruiker heeft weggehaald.
+                    if rest:
+                        STAR_QUEUE.write_text("\n".join(rest) + "\n", encoding="utf-8")
+                        print(f"     ⚠️  star-queue DEELS: {len(rest)} item(s) niet gesterd; "
+                              f"die blijven staan voor de volgende run.")
+                    else:
+                        STAR_QUEUE.unlink(missing_ok=True)
             elif STAR_QUEUE.exists():
                 STAR_QUEUE.unlink(missing_ok=True)
             # Canonicaliseren omdat de logkant dat ook wordt. FreshRSS levert de
@@ -467,7 +461,7 @@ def main():
     print(f"  🤖 auto-sterren (uitgesloten van het advies):    {len(auto_positives)}")
     print(f"  ❌ zwakste negatief (timeout, dubbelzinnig):     {len(negatives_timeout)}")
     print(f"  📖 sterk negatief (NNW gelezen, niet Zotero):   {len(negatives_nnw)}")
-    print(f"  👎 expliciet afgewezen (skip-knop):              {len(skipped)}")
+    print(f"  👎 expliciet afgewezen (👎):                    {len(skipped)}")
     print(f"  ⏳ nog niet gelabeld:                            {len(unlabeled)}")
 
     if len(positives) < MIN_POSITIVES:
@@ -504,17 +498,15 @@ def main():
     print(f"\n📊 Advies voor THRESHOLD_STAR (nu {THRESHOLD_STAR})")
     print(f"  Basispercentage: {rap['treffers_totaal']} van {rap['totaal']} artikelen "
           f"belandde in Zotero ({rap['basisrate'] * 100:.1f}%)")
-    if rap["vloer"] is not None:
-        print(f"  👎-vloer: {rap['vloer']} — geen enkel afgewezen item scoorde hoger")
     print(f"  Timeout-negatieven tellen niet mee: hun verdeling ligt over die van de")
     print(f"    positieven heen (\"genegeerd\" = overwegend \"niet gezien\"). "
           f"{len(negatives_timeout)} rijen buiten beschouwing.")
     print()
-    print(f"  {'drempel':>7} {'gesterd':>8} {'→Zotero':>8} {'precisie':>9} {'dekking':>8} {'lift':>6}")
+    print(f"  {'drempel':>7} {'gesterd':>8} {'→Zotero':>8} {'👎':>5} {'precisie':>9} {'dekking':>8} {'lift':>6}")
     for r in rap["rijen"]:
-        vlag = "  ⛔ onder de 👎-vloer" if r["onder_vloer"] else ""
+        vlag = "  ⛔ meer 👎 dan bewaard" if r["valt_af"] else ""
         merk = "  ← advies" if r["drempel"] == rap["advies"] else ""
-        print(f"  {r['drempel']:>7} {r['gesterd']:>8} {r['treffers']:>8} "
+        print(f"  {r['drempel']:>7} {r['gesterd']:>8} {r['treffers']:>8} {r['afgewezen']:>6} "
               f"{r['precisie'] * 100:>8.1f}% {r['dekking'] * 100:>7.1f}% "
               f"{r['lift']:>5.1f}×{vlag}{merk}")
     print()

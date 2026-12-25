@@ -27,6 +27,7 @@ pip-install-stap (net als ``feedreader_fetch.py``).
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -283,6 +284,29 @@ def canonical_url(url: str) -> str:
     path = parts.path.rstrip("/") or "/"
 
     return urlunsplit((parts.scheme.lower(), host, path, urlencode(kept), ""))
+
+
+# ── Eigen pagina per podcastaflevering ────────────────────────────────────────
+
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def aflevering_url(feed_url: str, guid: str) -> str:
+    """De eigen pagina van een aflevering bij Captivate of RedCircle, anders "".
+
+    Sommige makers geven bij elke aflevering hun eigen website als link. Dan hoort
+    een ster, een 👎 of een cache-bestand bij de hele show. Bij deze twee hosts is de
+    guid ook het nummer in het webadres van de aflevering (gemeten 25 dec 2026).
+    """
+    if not _UUID.fullmatch(guid or ""):
+        return ""
+    parts = urlsplit(feed_url)
+    if parts.hostname == "feeds.captivate.fm":
+        return f"https://player.captivate.fm/episode/{guid}"
+    show = parts.path.strip("/")
+    if parts.hostname == "feeds.redcircle.com" and _UUID.fullmatch(show):
+        return f"https://redcircle.com/shows/{show}/episodes/{guid}"
+    return ""
 
 
 # ── Podcast-cachesleutels ─────────────────────────────────────────────────────

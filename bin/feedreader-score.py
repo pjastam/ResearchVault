@@ -36,6 +36,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -46,6 +47,7 @@ import numpy as np
 from feedreader_embed import maak_embedder
 from feedreader_fetch import fetch_feed
 from feedreader_identity import (
+    aflevering_url,
     canonical_url,
     digest_selectie,
     item_identity,
@@ -555,8 +557,8 @@ def _make_atom_content_html(item: dict) -> str:
     Genereert HTML-content voor het Atom <content type="html">-element.
 
     Toont tekstinhoud per brontype (transcript, show notes of lange
-    beschrijving), gevolgd door de 👎-knop als er een publieke basis-URL is
-    (zie _skip_button_html); de leerloop leest de ster-status via de GReader API.
+    beschrijving), of een lege string als er geen langere tekst is. Geen knoppen of
+    scripts: een lezer als FreshRSS strijkt die weg.
 
     De content wordt als CDATA ingebed zodat geen dubbele XML-escaping nodig is.
     """
@@ -579,62 +581,8 @@ def _make_atom_content_html(item: dict) -> str:
             if para:
                 parts.append(f"<p>{html.escape(para)}</p>")
 
-    parts.extend(_skip_button_html(item))
-
     content = "\n".join(parts)
     return content.replace("]]>", "]]&gt;")
-
-
-def _skip_button_html(item: dict) -> list[str]:
-    """De 👎-knop onder een artikel, of niets als er geen HTTPS-adres is.
-
-    **Het adres moet PUBLIC_BASE_URL zijn.** NetNewsWire krijgt het artikel over
-    HTTPS binnen (bijvoorbeeld via een publieke tunnel); een HTTP-subresource daarin
-    is mixed content en wordt door WebKit stil geweigerd. Een knop die naar
-    `http://{hostname}.local:8765` wijst is daardoor waardeloos, en dat adres is
-    bovendien mDNS (alleen op het thuisnetwerk).
-
-    Een knop over HTTPS komt aan, dezelfde knop over HTTP niet, en een gewone
-    link over HTTPS ook wel.
-
-    Vereist "Enable JavaScript" in NNW → Settings → Article Content. Zonder
-    PUBLIC_BASE_URL geven we bewust géén knop: liever geen knop dan een knop die
-    stil geblokkeerd wordt.
-    """
-    if not PUBLIC_BASE_URL:
-        return []
-
-    q = urllib.parse.urlencode({
-        "url":      item.get("url", ""),
-        "title":    item.get("title", ""),
-        # De identity meesturen zodat feedreader-learn.py op de guid kan matchen.
-        # Zonder dit valt de match terug op de canonieke URL, en dan raakt één 👎
-        # op een Captivate-podcast álle afleveringen van die show.
-        "identity": item.get("identity", ""),
-        "type":     "skip",
-    })
-    action_url = f"{PUBLIC_BASE_URL}/action?{q}"
-    btn_style = (
-        "cursor:pointer;border:1px solid #ccc;border-radius:5px;"
-        "background:#f5f5f5;padding:.25rem .6rem;font-size:.85em;"
-    )
-    return [
-        '<hr style="margin:1.5em 0;border:none;border-top:1px solid #ccc">',
-        f'<p><button style="{btn_style}" onclick="rvSkip(this)">👎 Overslaan</button></p>',
-        '<script>function rvSkip(b){'
-        'b.disabled=true;b.style.opacity=".5";'
-        'var i=new Image();'
-        'i.onload=function(){b.textContent="\\u2713 Afgewezen";};'
-        'i.onerror=function(){b.textContent="\\u26a0\\ufe0f Fout";};'
-        # Bewust NIET html.escape(): de inhoud van een <script> is in HTML raw
-        # text, dus character references worden er niet gedecodeerd. Een `&amp;`
-        # zou letterlijk in de URL belanden, waardoor `type` verandert in
-        # `amp;type` en de server 400 antwoordt — de knop zou stuk zijn.
-        # Veilig zonder escapen omdat urlencode() alle aanhalingstekens en
-        # punthaken al percent-codeert; uitbreken uit de JS-string kan niet.
-        f'i.src="{action_url}";'
-        '}</script>',
-    ]
 
 
 def generate_atom(items: list[dict], generated_at: datetime,
@@ -672,7 +620,9 @@ def generate_atom(items: list[dict], generated_at: datetime,
         source_type = item.get("source_type", "web")
 
         content_html = _make_atom_content_html(item)
-        content_xml  = f"\n    <content type=\"html\"><![CDATA[{content_html}]]></content>"
+        # Zonder tekst geen leeg <content>: dan valt de lezer terug op <summary>.
+        content_xml  = (f"\n    <content type=\"html\"><![CDATA[{content_html}]]></content>"
+                        if content_html else "")
 
         entries.append(f"""  <entry>
     <title>{title}</title>
@@ -952,6 +902,7 @@ def main():
         retried = "  (na herkansing)" if result.attempts > 1 else ""
         print(f"     {feed_name}: {len(entries)} items{retried}")
 
+        links = Counter(canonical_url(e.get("link", "")) for e in entries)
         for entry in entries:
             url   = entry.get("link", "")
             title = strip_html(entry.get("title", "(geen titel)"))
@@ -959,6 +910,10 @@ def main():
             # sommige feeds geen bruikbare per-item link geven — de Captivate-
             # podcasts zetten bij élke aflevering de showpagina als link.
             guid  = entry.get("id", "") or ""
+            # Delen afleveringen één link, neem dan de eigen pagina bij de host. Hier en
+            # niet later: ook de cache van show notes en audio is op dit adres gesleuteld.
+            if links[canonical_url(url)] > 1:
+                url = aflevering_url(feed_url, guid) or url
 
             # Beschrijving: probeer zo veel mogelijk tekst te pakken
             description = ""

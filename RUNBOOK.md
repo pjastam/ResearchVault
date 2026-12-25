@@ -140,8 +140,8 @@ environment only.
 | `RESEARCHVAULT_CONTACT` | E-mail address sent to Crossref and Unpaywall as the polite-pool contact | Unpaywall is skipped; Crossref is called without it |
 | `RESEARCHVAULT_NOTIFY` | A command that sends a notification; it receives a title and a message as two arguments | Alerts are written to the log |
 | `RESEARCHVAULT_EZPROXY` | Prefix of your library's access service; a link `EZProxy: <prefix>https://doi.org/<doi>` is stored with paywalled papers | No link is added |
-| `FRESHRSS_URL`, `FRESHRSS_USER`, `FRESHRSS_API_WACHTWOORD` | Address, user and API password of a FreshRSS server | The learning loop uses what you saved to Zotero and the 👎 button only |
-| `FEEDREADER_PUBLIC_URL` | Public HTTPS base of the server; needed for the 👎 button in feed items | The button is left out |
+| `FRESHRSS_URL`, `FRESHRSS_USER`, `FRESHRSS_API_WACHTWOORD` | Address, user and API password of a FreshRSS server | The learning loop uses what you saved to Zotero and your 👎 signals only |
+| `FEEDREADER_PUBLIC_URL` | Public HTTPS base of the server; used for the home link and self link of the feeds | The links are left out |
 | `FEEDREADER_PORT`, `FEEDREADER_BIND` | Port (default 8765) and address the server listens on | All interfaces, port 8765 |
 | `FEEDREADER_INBOX_NETTEN` | Networks that may open the review page, as address ranges separated by commas, for example `100.64.0.0/10` for a tailnet | The review page answers 404 for every address |
 | `FEEDREADER_INBOX_LOKAAL=1` | Review page reachable via `localhost` | Review page answers 404 on `localhost` |
@@ -256,7 +256,7 @@ Notes:
 ### FreshRSS: sync, stars and read state
 
 Without FreshRSS your feed reader subscribes to the three feeds directly, and the learning loop
-has two signals: what you saved to Zotero, and the 👎 button. You miss three things: read and
+has two signals: what you saved to Zotero, and 👎 (see "Reading the learning loop"). You miss three things: read and
 starred state shared between devices, stars and "read but not saved" as learning signals, and
 automatic starring of items that score at or above `THRESHOLD_STAR`.
 
@@ -304,7 +304,7 @@ the learning loop.
   local network cannot reach it. Without `FEEDREADER_BIND` the server listens on all
   interfaces; the feeds stay readable for every address.
 - **Tailscale Funnel** publishes the server on the public internet, which a FreshRSS server
-  outside your tailnet and the 👎 button need. Set `FEEDREADER_PUBLIC_URL` to the Funnel
+  outside your tailnet needs. Set `FEEDREADER_PUBLIC_URL` to the Funnel
   address. Three things follow from "public":
   - Everything in `~/.local/share/feedreader-serve/` is readable by anyone who knows the URL,
     and the host name is not a secret (Funnel certificates appear in public Certificate
@@ -359,16 +359,26 @@ the session; the scripts return status objects only.
 
 | Signal | Needs | Counts as |
 |---|---|---|
-| 👎 pressed in the feed item | `FEEDREADER_PUBLIC_URL` | negative; overrides every other signal |
+| 👎: a line in `.claude/skip_queue.jsonl` | your own way to add that line, see below | negative; overrides every other signal |
 | URL or title found in your Zotero library | — | positive |
 | Starred by you in the feed reader | FreshRSS | positive (stars the chain set itself do not count) |
 | Read, but not in Zotero after a day | FreshRSS | negative |
 | No action after three days | FreshRSS | negative, but weak: "not seen" and "not interesting" look the same |
 
+**Rejecting an item (👎).** The feeds carry no button: FreshRSS strips scripts and click handlers
+from articles. Instead, `pipeline.py learn` reads `.claude/skip_queue.jsonl`, one JSON object per
+line, and empties it: `{"url": "https://…"}`. How the line gets there is up to you, for example a
+share-sheet shortcut that sends the address to a machine that is always on, and a small script
+that appends it before `learn` runs. Take an exclusive lock (`flock`) on the file while you
+append. An address that belongs to several items, such as a podcast whose episodes all link to
+the same page, is reported and not applied; add `"identity"` (the `<id>` of the feed item) to
+reject one episode.
+
 Once there are enough positives it prints an evidence table for `THRESHOLD_STAR`, the only
 threshold with consequences: per candidate threshold the number of starred items, how many of
-those ended up in Zotero, precision, coverage and lift over the base rate. It recommends a
-value only when the evidence carries one. The thresholds live in `bin/feedreader_core.py`.
+those ended up in Zotero, how many you rejected, precision, coverage and lift over the base
+rate. A threshold drops out when you rejected more items above it than you saved. It recommends
+a value only when the evidence carries one. The thresholds live in `bin/feedreader_core.py`.
 
 Two rules when you test or change the chain:
 

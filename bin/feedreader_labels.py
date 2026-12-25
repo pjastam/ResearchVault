@@ -51,7 +51,9 @@ def apply_skips(entries, skips):
     Hebben skip én logregel een identity, dan telt alleen die; mist een van beide
     er een (regels van vóór 16 aug 2026), dan telt de canonieke URL. Dat is nodig
     voor podcastfeeds die bij elke aflevering dezelfde showpagina als link geven:
-    de 👎-knop stuurt URL én identity mee, en op de URL zou één 👎 de hele show raken.
+    op de URL zou één 👎 de hele show raken. Een skip zónder identity waarvan de URL
+    bij meer dan één identity hoort, wordt daarom niet toegepast maar teruggegeven
+    met ``meerduidig: True``.
 
     Geeft ``(aantal_gemarkeerd, niet_gematchte_skips)`` terug. Die tweede bestaat
     omdat de skip-queue onvoorwaardelijk geleegd wordt: zonder dit verdwijnt een
@@ -64,6 +66,14 @@ def apply_skips(entries, skips):
         if ident or cu:
             gezocht.append([skip, (ident, cu), False])  # [skip, (identity, url), geraakt]
 
+    per_url = {}
+    zonder_identity = {cu for _, (ident, cu), _ in gezocht if not ident}
+    if zonder_identity:
+        for entry in entries:
+            cu = canonical_url(entry.get("url", ""))
+            if cu in zonder_identity and entry.get("identity"):
+                per_url.setdefault(cu, set()).add(entry["identity"])
+
     count = 0
     for entry in entries:
         e_ident, e_cu = entry.get("identity"), canonical_url(entry.get("url", ""))
@@ -71,6 +81,9 @@ def apply_skips(entries, skips):
             continue
         for paar in gezocht:
             ident, cu = paar[1]
+            if not ident and len(per_url.get(cu, ())) > 1:
+                paar[0]["meerduidig"] = True
+                continue
             if (ident == e_ident) if (ident and e_ident) else bool(cu and cu == e_cu):
                 paar[2] = True
                 if not entry.get("skipped"):
@@ -169,10 +182,10 @@ def star_threshold_report(rows, candidates=STAR_CANDIDATES,
     * **lift** — precisie gedeeld door het basispercentage. 1,0 betekent: niet te
       onderscheiden van willekeurig sterren.
 
-    De 👎-signalen leveren een **harde vloer** in plaats van een gewicht: geen
-    drempel wordt aanbevolen die een expliciet afgewezen item zou sterren. Met een
-    handvol waarnemingen draagt die klasse geen weging, maar wel een
-    grens — en dat is het sterkste dat je ermee kunt doen.
+    De 👎-signalen wegen mee tegen de Zotero-treffers: een drempel valt af als er
+    op of boven die score meer artikelen zijn afgewezen dan bewaard (`valt_af`). Een
+    vloer op de hoogste afgewezen score zou één 👎 op een hoge score het hele advies
+    laten blokkeren.
 
     De timeout-negatieven doen hier bewust *niet* aan mee. Hun scoreverdeling ligt
     vrijwel over die van de positieven heen:
@@ -181,46 +194,44 @@ def star_threshold_report(rows, candidates=STAR_CANDIDATES,
     overstemmen. De aanroeper hoort dat te melden in plaats van ze stil weg te
     laten.
 
-    Geeft een dict met `basisrate`, `totaal`, `treffers_totaal`, `vloer`,
+    Geeft een dict met `basisrate`, `totaal`, `treffers_totaal`,
     `rijen` (per drempel) en `advies` + `reden`.
     """
     totaal = len(rows)
     treffers_totaal = sum(1 for r in rows if r.get("zotero_hit"))
     basisrate = treffers_totaal / totaal if totaal else 0.0
 
-    skip_scores = [r.get("score", 0) for r in rows if r.get("skipped")]
-    vloer = max(skip_scores) + 1 if skip_scores else None
-
     tabel = []
     for drempel in candidates:
         boven = [r for r in rows if r.get("score", 0) >= drempel]
         treffers = sum(1 for r in boven if r.get("zotero_hit"))
+        afgewezen = sum(1 for r in boven if r.get("skipped"))
         precisie = treffers / len(boven) if boven else 0.0
         tabel.append({
             "drempel":  drempel,
             "gesterd":  len(boven),
             "treffers": treffers,
+            "afgewezen": afgewezen,
             "precisie": precisie,
             "dekking":  treffers / treffers_totaal if treffers_totaal else 0.0,
             "lift":     precisie / basisrate if basisrate else 0.0,
-            "onder_vloer": vloer is not None and drempel < vloer,
+            "valt_af":  afgewezen > treffers,
         })
 
-    advies, reden = _kies_drempel(tabel, vloer, lift_target, min_hits,
+    advies, reden = _kies_drempel(tabel, lift_target, min_hits,
                                   treffers_totaal, basisrate)
     return {
         "basisrate":       basisrate,
         "totaal":          totaal,
         "treffers_totaal": treffers_totaal,
-        "vloer":           vloer,
         "rijen":           tabel,
         "advies":          advies,
         "reden":           reden,
     }
 
 
-def _kies_drempel(tabel, vloer, lift_target, min_hits, treffers_totaal, basisrate):
-    """De laagste drempel boven de vloer die de lift én het minimum aantal haalt.
+def _kies_drempel(tabel, lift_target, min_hits, treffers_totaal, basisrate):
+    """De laagste niet-afgevallen drempel die de lift én het minimum aantal haalt.
 
     De láágste, niet de beste: elke stap hoger kost dekking, en een gemiste ster
     is goedkoop omdat er niets wordt weggefilterd — het item staat gewoon in de
@@ -230,7 +241,11 @@ def _kies_drempel(tabel, vloer, lift_target, min_hits, treffers_totaal, basisrat
     if not treffers_totaal or not basisrate:
         return None, "geen enkele Zotero-treffer in het logboek; niets om op te ijken"
 
-    haalbaar = [r for r in tabel if not r["onder_vloer"] and r["lift"] >= lift_target]
+    met_lift = [r for r in tabel if r["lift"] >= lift_target]
+    haalbaar = [r for r in met_lift if not r["valt_af"]]
+    if met_lift and not haalbaar:
+        return None, ("bij elke drempel die de lift haalt, zijn er meer artikelen "
+                      "afgewezen dan bewaard")
     if not haalbaar:
         return None, (f"geen enkele drempel haalt een lift van {lift_target}× — "
                       f"de score onderscheidt hier te weinig")
@@ -242,5 +257,5 @@ def _kies_drempel(tabel, vloer, lift_target, min_hits, treffers_totaal, basisrat
                       f"de schatting is te dun voor een getal")
 
     keuze = min(genoeg, key=lambda r: r["drempel"])
-    return keuze["drempel"], (f"laagste drempel boven de vloer met lift ≥ {lift_target}× "
+    return keuze["drempel"], (f"laagste drempel met lift ≥ {lift_target}× "
                               f"en ≥ {min_hits} treffers")

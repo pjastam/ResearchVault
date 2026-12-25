@@ -315,26 +315,27 @@ def freshrss_read_stream(base_url: str, auth: str,
 
 def freshrss_star_by_urls(
     base_url: str, auth: str, post_token: str, urls: list[str]
-) -> int:
+) -> list[str] | None:
     """
     Ster FreshRSS-items die overeenkomen met de opgegeven URLs.
     Haalt de reading-list op om URL→item_id te resolven, sterf dan de matches.
-    Geeft het aantal succesvol gesterfde items terug, of -1 als de reading-list
-    niet op te halen was.
+    Geeft de URLs terug die níét gesterd zijn (niet in de reading-list, of een
+    mislukt verzoek), of None als de reading-list niet op te halen was.
     """
     stream = freshrss_fetch_stream(
         base_url, auth, "user/-/state/com.google/reading-list"
     )
     if stream.failed:
-        # Onderscheid bewaren: -1 is "de lookup mislukte", 0 is "geen van deze
-        # URLs stond in de reading-list". Zonder dat onderscheid ziet een storing
+        # Onderscheid bewaren: None is "de lookup mislukte", de volle lijst is "geen
+        # van deze URLs stond in de reading-list". Zonder dat onderscheid ziet een storing
         # eruit als een rustige dag — de fout die deze hele reparatie aanleiding gaf.
-        return -1
-    to_star = [stream.items[u] for u in urls if u in stream.items]
-    if not to_star:
-        return 0
-    starred = 0
-    for item_id in to_star:
+        return None
+    mislukt = []
+    for url in urls:
+        item_id = stream.items.get(url)
+        if item_id is None:
+            mislukt.append(url)
+            continue
         body = urllib.parse.urlencode({
             "i": item_id,
             "a": "user/-/state/com.google/starred",
@@ -349,8 +350,8 @@ def freshrss_star_by_urls(
                 ),
                 timeout=10,
             ) as resp:
-                if resp.status == 200:
-                    starred += 1
+                if resp.status != 200:
+                    mislukt.append(url)
         except Exception:
-            pass
-    return starred
+            mislukt.append(url)
+    return mislukt

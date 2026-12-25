@@ -162,6 +162,22 @@ class SkipTest(unittest.TestCase):
         self.assertEqual(ongematcht, [])
 
 
+class GedeeldAdresTest(unittest.TestCase):
+    """Een 👎 met alleen een URL mag nooit een hele podcastshow afwijzen."""
+
+    def test_gedeeld_adres_wordt_niet_toegepast_maar_gemeld(self):
+        entries = [{"url": "https://show.test/", "identity": f"guid-{i}"} for i in (1, 2)]
+        n, ongematcht = apply_skips(entries, [{"url": "https://show.test/"}])
+        self.assertEqual(n, 0)
+        self.assertTrue(ongematcht[0]["meerduidig"])
+        self.assertFalse(any(e.get("skipped") for e in entries))
+
+    def test_zelfde_item_op_twee_regels_is_niet_meerduidig(self):
+        entries = [{"url": "https://a.test/1", "identity": "guid-1"}] * 2
+        n, ongematcht = apply_skips([dict(e) for e in entries], [{"url": "https://a.test/1"}])
+        self.assertEqual((n, ongematcht), (2, []))
+
+
 class HardeStopTest(unittest.TestCase):
     """Een 👎 blokkeert alle latere signalen, ook een handmatige ster."""
 
@@ -332,23 +348,37 @@ class StarThresholdReportTest(unittest.TestCase):
         self.assertAlmostEqual(rap["basisrate"], 0.01)
         self.assertAlmostEqual(rap["rijen"][0]["lift"], 10.0)
 
-    def test_duim_omlaag_legt_een_harde_vloer(self):
-        """Nooit een drempel adviseren die een expliciet afgewezen item zou sterren."""
+    def test_een_hoge_afwijzing_blokkeert_het_advies_niet(self):
         rijen = (
-            [ster_rij(55, skipped=True)]
+            [ster_rij(90, skipped=True)]
             + [ster_rij(60, zotero_hit=True)] * 40
             + [ster_rij(60)] * 40
             + [ster_rij(10)] * 400
         )
         rap = star_threshold_report(rijen, candidates=[50, 60])
-        self.assertEqual(rap["vloer"], 56)
-        self.assertGreaterEqual(rap["advies"], 56)
-        self.assertEqual(rap["advies"], 60)
+        self.assertEqual([r["afgewezen"] for r in rap["rijen"]], [1, 1])
+        self.assertEqual(rap["advies"], 50)
 
-    def test_zonder_afwijzingen_is_er_geen_vloer(self):
-        rijen = [ster_rij(60, zotero_hit=True)] * 40 + [ster_rij(10)] * 400
-        rap = star_threshold_report(rijen, candidates=[60])
-        self.assertIsNone(rap["vloer"])
+    def test_meer_afgewezen_dan_bewaard_laat_een_drempel_afvallen(self):
+        rijen = (
+            [ster_rij(60, zotero_hit=True)] * 40
+            + [ster_rij(60, skipped=True)] * 41
+            + [ster_rij(80, zotero_hit=True)] * 35
+            + [ster_rij(10)] * 900
+        )
+        rap = star_threshold_report(rijen, candidates=[60, 80])
+        self.assertFalse(rap["rijen"][0]["valt_af"], "41 afgewezen tegen 75 bewaard")
+        rijen += [ster_rij(60, skipped=True)] * 35
+        rap = star_threshold_report(rijen, candidates=[60, 80])
+        self.assertTrue(rap["rijen"][0]["valt_af"], "76 afgewezen tegen 75 bewaard")
+        self.assertEqual(rap["advies"], 80)
+
+    def test_alles_afgevallen_noemt_de_afwijzingen_als_reden(self):
+        rijen = ([ster_rij(80, zotero_hit=True)] * 30 + [ster_rij(80, skipped=True)] * 31
+                 + [ster_rij(10)] * 900)
+        rap = star_threshold_report(rijen, candidates=[80])
+        self.assertIsNone(rap["advies"])
+        self.assertIn("afgewezen", rap["reden"])
 
     def test_kiest_de_laagste_drempel_die_de_lift_haalt(self):
         rijen = (

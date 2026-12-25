@@ -13,6 +13,7 @@ iets het meldde.
 import json
 import unittest
 import urllib.error
+from unittest import mock
 
 import freshrss_utils
 from freshrss_utils import (
@@ -274,6 +275,37 @@ class LaadGegevensTest(unittest.TestCase):
 
     def test_niets_ingesteld_geeft_lege_waarden(self):
         self.assertEqual(self._laad("", {}), {"url": "", "user": "", "password": ""})
+
+
+class SterTest(unittest.TestCase):
+    """Alleen wat niet gesterd is komt terug, zodat de wachtrij leeg kan lopen."""
+
+    def _ster(self, stream, urls, fout_bij=()):
+        class Antwoord:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def urlopen(req, timeout):
+            if any(f"i={i}&".encode() in req.data for i in fout_bij):
+                raise OSError("weg")
+            return Antwoord()
+
+        with mock.patch.object(freshrss_utils, "freshrss_fetch_stream", return_value=stream), \
+             mock.patch.object(freshrss_utils.urllib.request, "urlopen", urlopen):
+            return freshrss_utils.freshrss_star_by_urls("http://f.test/api", "auth", "post", urls)
+
+    def test_geeft_onvindbare_en_mislukte_urls_terug(self):
+        stream = freshrss_utils.StreamResult({"a": "1", "b": "2"}, STREAM_OK)
+        self.assertEqual(self._ster(stream, ["a", "b", "weg"], fout_bij=("2",)), ["b", "weg"])
+
+    def test_alles_gelukt_is_een_lege_lijst(self):
+        stream = freshrss_utils.StreamResult({"a": "1"}, STREAM_OK)
+        self.assertEqual(self._ster(stream, ["a"]), [])
+
+    def test_mislukte_lookup_is_geen_uitkomst(self):
+        stream = freshrss_utils.StreamResult({}, freshrss_utils.STREAM_MISLUKT)
+        self.assertIsNone(self._ster(stream, ["a"]))
 
 
 class TestMaskeerGeheimen(unittest.TestCase):

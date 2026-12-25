@@ -152,13 +152,11 @@ De feedreader kan automatisch op vaste momenten draaien (zie `RUNBOOK.md`). Behe
 ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/feedreader-learn.py
 ```
 
-**Actieknop:** elk item in de Atom-feed heeft één 👎-knop, die een expliciet afwijzingssignaal geeft. De ✅- en 📖-knoppen zijn op 29 apr 2026 verwijderd; toevoegen aan Zotero loopt sindsdien via de share sheet. De knop werkt via de image-trick (GET `/action?type=skip`) in de `<content>` van elk Atom-entry.
-
-Twee voorwaarden, allebei gemakkelijk over het hoofd te zien. Het adres moet **`FEEDREADER_PUBLIC_URL`** zijn (een publiek HTTPS-adres, bijvoorbeeld een Tailscale Funnel): NNW krijgt het artikel over HTTPS, dus een HTTP-subresource is mixed content en wordt stil geweigerd. En **"Enable JavaScript"** moet aan staan in NNW → Settings → Article Content, per apparaat. Staat de leerloop weken op nul 👎, controleer dan eerst dat vinkje.
+**Afwijzen (👎):** de feeds dragen geen knop meer (verwijderd op 25 dec 2026: FreshRSS strijkt script en klikactie weg). Een afwijzing is een regel `{"url": "…"}` in `.claude/skip_queue.jsonl`, neergezet door een eigen script van de gebruiker vóór `pipeline.py learn`. Zie `RUNBOOK.md` § Reading the learning loop.
 
 **Drempeladvies opvragen:**
 - Draai `feedreader-learn.py` — het verwerkt eerst de skip-queue, toont daarna ✅ positieven (menselijk oordeel) · 🤖 auto-sterren (uitgesloten) · 👎 expliciet afgewezen · ❌ zwak negatief
-- Bij voldoende bewijs (lift ≥ 2,5× en ≥ 30 treffers boven de vloer van de 👎's) verschijnt een aanbeveling voor `THRESHOLD_STAR`; pas die na akkoord van de gebruiker aan in `feedreader_core.py`. `THRESHOLD_GREEN` en `THRESHOLD_YELLOW` kleuren alleen
+- Bij voldoende bewijs (lift ≥ 2,5× en ≥ 30 treffers, en niet meer 👎's dan bewaarde artikelen boven die score) verschijnt een aanbeveling voor `THRESHOLD_STAR`; pas die na akkoord van de gebruiker aan in `feedreader_core.py`. `THRESHOLD_GREEN` en `THRESHOLD_YELLOW` kleuren alleen
 - Het leren gaat continu door: elke Zotero-toevoeging draagt bij aan de kalibratie. **Let op:** sterren op of boven `THRESHOLD_STAR` zet de pijplijn zélf, en die tellen sinds 19 aug 2026 niet mee in het advies — anders bevestigt de lus zijn eigen drempel. Alleen jouw handmatige signalen sturen hem
 
 **NNW + FreshRSS:** NetNewsWire op alle apparaten verbindt met FreshRSS (`<adres van FreshRSS>/api/greader.php`). Leesstatus synchroniseert automatisch tussen je apparaten. FreshRSS bewaart ongelezen items ook nadat de feedreader een nieuwe ronde heeft gedraaid — artikelen verdwijnen pas uit de ongelezen-teller als je ze markeert. De drie feeds in FreshRSS: `filtered-webpage.xml`, `filtered-youtube.xml`, `filtered-podcast.xml` (lokaal op poort 8765; voor FreshRSS op een andere machine via een adres dat die machine kan bereiken, zie `RUNBOOK.md`).

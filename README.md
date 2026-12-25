@@ -41,7 +41,7 @@ a separate layer; see [Optional layers](#optional-layers).
 
 | Layer | Adds | Without it |
 |---|---|---|
-| [FreshRSS](RUNBOOK.md#freshrss-sync-stars-and-read-state) | Read and starred state across devices; stars and "read but not saved" as learning signals; automatic starring | The feed reader reads the feeds directly; the learning loop uses what you saved to Zotero and the 👎 button |
+| [FreshRSS](RUNBOOK.md#freshrss-sync-stars-and-read-state) | Read and starred state across devices; stars and "read but not saved" as learning signals; automatic starring | The feed reader reads the feeds directly; the learning loop uses what you saved to Zotero and your 👎 signals |
 | [Tailscale](RUNBOOK.md#tailscale-reaching-the-feeds-and-the-review-page-from-other-devices) | The feeds and the review page on your other devices | Everything stays on `localhost` |
 | [A wiki backend](RUNBOOK.md#a-wiki-backend) | Compiles the bundles into interlinked pages | You stop at `raw/` |
 | [Claude Code](RUNBOOK.md#claude-code) | Drives the same chain from a terminal session | You use the review page |

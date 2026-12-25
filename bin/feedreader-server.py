@@ -2,8 +2,7 @@
 """
 feedreader-server.py — Lokale HTTP-server voor de feedreader
 =============================================================
-Serveert statische bestanden uit SERVE_DIR en handelt GET /action?type=skip
-requests af om items toe te voegen aan de skip-queue (negatief leersignaal).
+Serveert statische bestanden uit SERVE_DIR.
 
 Biedt ook een REST API voor de inbox-review HTML-pagina (/inbox):
   GET  /inbox               → inbox.html
@@ -29,13 +28,11 @@ import sys
 import threading
 import time
 import urllib.parse
-from datetime import datetime, timezone
 from pathlib import Path
 
 SERVE_DIR  = Path.home() / ".local" / "share" / "feedreader-serve"
 import paden
 
-SKIP_QUEUE = paden.SKIP_QUEUE
 PORT       = int(os.environ.get("FEEDREADER_PORT", "8765"))   # override voor test-instance
 BIND       = os.environ.get("FEEDREADER_BIND", "")           # leeg = alle interfaces; testinstantie: 127.0.0.1
 # Alleen voor een testinstantie op 127.0.0.1: daar komt álle verkeer van loopback.
@@ -244,9 +241,7 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
             self.send_error(404)   # 404 en niet 403: niet verklappen dat de route bestaat
             return
 
-        if path == "/action":
-            self._handle_action(parsed.query)
-        elif path == "/inbox":
+        if path == "/inbox":
             self._serve_inbox_html()
         elif path == "/api/inbox/items":
             self._handle_inbox_items()
@@ -299,13 +294,8 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
             self._respond_json(404, {"error": "Not found"})
 
     def do_OPTIONS(self):
-        path = urllib.parse.urlparse(self.path).path
         self.send_response(200)
-        if not path.startswith("/api/inbox"):
-            # Niet-API paden (bijv. /action GIF): wildcard OK (GET-only, geen subprocessen)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        # Geen CORS-headers voor /api/inbox/* — inbox.html is same-origin
+        # Geen CORS-headers: inbox.html is same-origin
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
@@ -446,27 +436,6 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _handle_action(self, query_string: str):
-        params = urllib.parse.parse_qs(query_string)
-        url      = params.get("url",      [""])[0]
-        action   = params.get("type",     [""])[0]
-        title    = params.get("title",    [""])[0]
-        # De guid uit de Atom-feed. feedreader-learn.py matcht daarop vóór de URL,
-        # zodat een 👎 op een podcastaflevering niet de hele show raakt (die feeds
-        # geven bij elke aflevering dezelfde showpagina als link).
-        identity = params.get("identity", [""])[0]
-
-        if not url or action != "skip":
-            self._respond_html(400, "<p>Ongeldige aanvraag.</p>")
-            return
-
-        ts = datetime.now(timezone.utc).isoformat()
-        with SKIP_QUEUE.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"url": url, "identity": identity,
-                                "title": title, "timestamp": ts},
-                               ensure_ascii=False) + "\n")
-        self._respond_pixel(200)
-
     # ── Response helpers ──────────────────────────────────────────────────────
 
     def _respond_json(self, code: int, payload):
@@ -478,18 +447,6 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded)
 
-    def _respond_pixel(self, code: int):
-        """Retourneert een 1×1 transparante GIF — onload = succes, onerror = fout."""
-        gif = (b'\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00'
-               b'\xff\xff\xff\x00\x00\x00\x21\xf9\x04\x00\x00\x00\x00\x00'
-               b'\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b')
-        self.send_response(code)
-        self.send_header("Content-Type", "image/gif")
-        self.send_header("Content-Length", str(len(gif)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(gif)
-
     def _respond_html(self, code: int, body: str):
         encoded = body.encode("utf-8")
         self.send_response(code)
@@ -500,15 +457,9 @@ class FeedreaderHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(encoded)
 
     def log_message(self, format, *args):
-        # Een geslaagde GET /action (200) viel voorheen door alle drie de
-        # voorwaarden heen en werd dus nooit gelogd, terwijl een falende (4xx/5xx)
-        # er wél in kwam. Het instrument waarmee je zou controleren of het
-        # 👎-signaal leeft, was dus blind voor het geval dát het leeft — en dat
-        # vertraagt de diagnose van een dode knop.
         if args and (
             str(args[0]).startswith("POST")
             or (len(args) > 1 and str(args[1]) >= "400")
-            or "/action" in str(args[0])
             or (len(args) > 1 and str(args[1]) == "200" and any(f in str(args[0]) for f in self._FEED_FILES))
         ):
             super().log_message(format, *args)
@@ -518,6 +469,5 @@ if __name__ == "__main__":
     SERVE_DIR.mkdir(parents=True, exist_ok=True)
     INBOX_DIR.mkdir(parents=True, exist_ok=True)
     print(f"feedreader-server: luistert op http://{BIND or '*'}:{PORT}")
-    print(f"Skip-queue: {SKIP_QUEUE}")
     with http.server.ThreadingHTTPServer((BIND, PORT), FeedreaderHandler) as httpd:
         httpd.serve_forever()

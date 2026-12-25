@@ -312,6 +312,31 @@ class TestDedupeByUrl(unittest.TestCase):
 
 
 
+class TestAfleveringUrl(unittest.TestCase):
+    GUID = "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f"
+    SHOW = "9f8e7d6c-1111-2222-3333-9f8e7d6c5b4a"
+
+    def test_captivate(self):
+        self.assertEqual(fi.aflevering_url("https://feeds.captivate.fm/een-show/", self.GUID),
+                         f"https://player.captivate.fm/episode/{self.GUID}")
+
+    def test_redcircle(self):
+        self.assertEqual(fi.aflevering_url(f"https://feeds.redcircle.com/{self.SHOW}", self.GUID),
+                         f"https://redcircle.com/shows/{self.SHOW}/episodes/{self.GUID}")
+
+    def test_onbekende_host_of_ander_nummer_geeft_niets(self):
+        self.assertEqual(fi.aflevering_url("https://feeds.example.org/show", self.GUID), "")
+        for guid in ("", None, "aflevering-12", self.GUID + "/../x"):
+            self.assertEqual(fi.aflevering_url("https://feeds.captivate.fm/een-show/", guid), "")
+
+    def test_bekende_aflevering_blijft_bekend(self):
+        """Het nieuwe adres mag een al gelogde aflevering niet opnieuw in de feed zetten."""
+        oud = fi.item_keys("https://show.test/", self.GUID, link_is_shared=True)
+        nieuw = fi.item_keys(fi.aflevering_url("https://feeds.captivate.fm/s/", self.GUID),
+                             self.GUID, link_is_shared=False)
+        self.assertTrue(set(oud) & set(nieuw))
+
+
 class TestPodcastCacheIds(unittest.TestCase):
     """Regressietests bij gemiste cache-treffers.
 

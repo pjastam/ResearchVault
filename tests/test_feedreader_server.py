@@ -264,7 +264,7 @@ class TestInboxAlleenTailnet(unittest.TestCase):
     def test_welke_paden_inbox_zijn(self):
         for pad in ("/inbox", "/api/inbox/items", "/api/inbox/go", "/api/inbox"):
             self.assertTrue(srv._is_inbox_pad(pad), pad)
-        for pad in ("/filtered-webpage.xml", "/action", "/article/abc", "/", "/inbox.html"):
+        for pad in ("/filtered-webpage.xml", "/article/abc", "/", "/inbox.html"):
             self.assertFalse(srv._is_inbox_pad(pad), pad)
 
 
