@@ -99,9 +99,10 @@ Voor eigen denkwerk: `promote-to-raw.py --note <pad>` → `raw/notes/`. Geen bro
 geen bruikbare tekst en heeft ingesten geen zin — olw meldt dat niet zelf en levert dan nul of
 enkele loze concepten. Oorzaak is bijna altijd dat Zotero het PDF niet heeft geïndexeerd:
 `fetch-fulltext.py` haalt PDF-tekst uitsluitend uit Zotero's fulltext-index en kent geen
-OCR-fallback. Meestal heeft zo'n PDF **wél een tekstlaag** (herindexeren lost het op,
-Instellingen → Zoeken → index opnieuw opbouwen); soms niet (gescand, OCR nodig). Controleer bij
-`leeg` dus eerst de index vóór je naar OCR grijpt.
+OCR-fallback. Meestal heeft zo'n PDF **wél een tekstlaag**; soms niet (gescand, OCR nodig).
+Zotero 10 indexeert vanzelf en heeft geen knop om de index opnieuw op te bouwen. Klik bij een
+ontbrekende PDF met rechts op het item en kies "Item opnieuw indexeren"; grijp pas daarna naar OCR.
+Voor `web` geldt een grens van 75 woorden, geteld over alleen de volledige tekst.
 
 **De guard geldt voor élk brontype, en de hint vertakt daarop (sinds 22 aug 2026).**
 `_leegte_hint()` leest het `source_type` uit de frontmatter van de zojuist geschreven bundle en
@@ -457,7 +458,7 @@ Voor losse stappen of speciale gevallen (transcripten, snapshots): gebruik `bin/
 ~/.local/share/uv/tools/zotero-mcp-server/bin/python3 bin/fetch-fulltext.py ITEMKEY .cache/bestand.txt
 ```
 
-**Snapshot-schoonmaak:** bij HTML-snapshots (linked_file én storage) haalt `fetch-fulltext.py` alleen de hoofd-artikeltekst eruit via **trafilatura** (`extract_article_text()`) — nav/ads/comments/boilerplate worden weggelaten (een volledige-pagina-snapshot wordt zo vele malen kleiner, wat een trage/afgekapte `olw ingest` voorkomt en de concept-extractie schoon houdt). Bij ontbrekende trafilatura, een lege extractie **of een extractie onder de 300 woorden** valt het terug op de oude naïeve tag-strip (`MIN_ARTIKEL_WOORDEN`, gelijk aan `MIN_INHOUD_WOORDEN` in `build-zotero-bundle.py`); van de twee wordt dan de grootste genomen. "Bestaat er output" is geen bruikbaar criterium, want een degeneratieve extractie is niet leeg. Een *absolute* ondergrens en geen verhouding, want trafilatura's bestaansreden is juist dat zijn output veel kleiner is dan de naïeve strip — kleiner is normaal, te klein om een artikel te kúnnen zijn is het signaal. De keuze zit in `_kies_tekst()`, los van de extractie zodat hij zonder trafilatura testbaar is (`test_fetch_fulltext.py`). Let op: wat via de terugval binnenkomt, draagt boilerplate; `olw review` blijft de poort. `trafilatura` moet in de zotero-mcp-venv staan (`bin/python3 -m pip install trafilatura`); pin het t.z.t. in de uv-tool-spec zodat een venv-rebuild het niet verliest.
+**Snapshot-schoonmaak:** bij een webpagina schoont `fetch-fulltext.py` eerst het opgeslagen bestand op met **trafilatura** (`extract_article_text()`). De index van Zotero bevat de hele pagina en telt alleen als er geen bestand is. Onder 75 woorden schone tekst (`MIN_ARTIKEL_WOORDEN`, gelijk aan `MIN_WEBTEKST_WOORDEN` in `build-zotero-bundle.py`) is de bundle `leeg`; er is bewust geen terugval op de hele pagina, want menutekst en koppen van andere artikelen worden dan begrippen in de wiki. Ontbreekt trafilatura, dan levert het script een fout en geen tekst. Tests: `test_fetch_fulltext.py`. `trafilatura` moet in de zotero-mcp-venv staan (`bin/python3 -m pip install trafilatura`); pin het t.z.t. in de uv-tool-spec zodat een venv-rebuild het niet verliest.
 
 Daarna verwerken via lokale LLM:
 ```bash

@@ -152,7 +152,7 @@ def page_sort_key(label: str) -> tuple:
 # tijd dan geen diagnose, want je gaat wél zoeken.
 _LEEGTE_HINTS = {
     "paper": "Geen bruikbare tekst uit het PDF. Controleer of Zotero het heeft geindexeerd "
-             "(Instellingen > Zoeken > index opnieuw opbouwen); levert dat niets op, dan mist "
+             "(rechtsklik op het item > Item opnieuw indexeren); levert dat niets op, dan mist "
              "het PDF een tekstlaag en is OCR nodig. Niet ingesten.",
     "web":   "Geen bruikbare tekst uit de snapshot. Open ~/Zotero/Snapshots/{key}.html en kijk "
              "wat er staat: meestal een cookiemuur, een paywall, of een pagina die zijn tekst "
