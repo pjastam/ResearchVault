@@ -1,5 +1,5 @@
 """
-test_build_zotero_bundle.py — tests voor de hint bij een lege bundle.
+test_build_zotero_bundle.py — tests voor de lege-bundle-guard en haar hint.
 
 Draait op kale stdlib. Het bestand draagt een hyphen en is niet gewoon importeerbaar;
 vandaar de importlib-omweg, net als in test_feedreader_server.py.
@@ -90,6 +90,34 @@ class TestLeegteHint(unittest.TestCase):
         for st in ("paper", "web", "youtube", "podcast"):
             with self.subTest(source_type=st):
                 self.assertIn("Niet ingesten", bz._leegte_hint(self._bundle(st), "K1234567"))
+
+
+class TestIsLeeg(unittest.TestCase):
+    def _leeg(self, source_type, abstract, volledig):
+        with tempfile.TemporaryDirectory() as tmp:
+            pad = Path(tmp) / "bundle.md"
+            tekst = f"---\nsource_type: {source_type}\n---\n\n## Abstract\n\n" + "woord " * abstract
+            if volledig:
+                tekst += "\n\n## Volledige tekst\n\n" + "woord " * volledig
+            pad.write_text(tekst, encoding="utf-8")
+            return bz.is_leeg(pad)
+
+    def test_kort_nieuwsbericht_mag_door(self):
+        self.assertFalse(self._leeg("web", 0, 75))
+        self.assertTrue(self._leeg("web", 0, 74))
+
+    def test_abstract_verbergt_geen_mislukte_snapshot(self):
+        self.assertTrue(self._leeg("web", 400, 0))
+
+    def test_andere_brontypen_houden_300(self):
+        for st in ("paper", "youtube", "podcast"):
+            with self.subTest(source_type=st):
+                self.assertTrue(self._leeg(st, 0, 200))
+                self.assertFalse(self._leeg(st, 0, 300))
+
+    def test_grenzen_van_beide_scripts_gelijk(self):
+        bron = (SCRIPT_DIR / "fetch-fulltext.py").read_text(encoding="utf-8")
+        self.assertIn(f"MIN_ARTIKEL_WOORDEN = {bz.MIN_WEBTEKST_WOORDEN}\n", bron)
 
 
 if __name__ == "__main__":

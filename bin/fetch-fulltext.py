@@ -24,71 +24,39 @@ if not os.environ.get("ZOTERO_API_KEY"):
         load_dotenv(env_file)
 
 
-def _naive_html_to_text(raw_html: str) -> str:
-    """Strip álle tags → tekst (oud gedrag). Fallback als trafilatura niets vindt."""
-    text = re.sub(r"<[^>]+>", " ", raw_html)
-    return re.sub(r"\s+", " ", html_module.unescape(text)).strip()
+# Onder deze grens is de opschoning mislukt of is er geen artikel (betaalmuur, cookiemuur,
+# pagina die haar tekst pas via JavaScript laadt). Gekozen op een telling van opgeslagen
+# pagina's: tot 75 woorden ligt een groep mislukkingen, daarboven beginnen de korte artikelen.
+# Gelijk aan MIN_WEBTEKST_WOORDEN in build-zotero-bundle.py.
+MIN_ARTIKEL_WOORDEN = 75
 
 
-# Gelijk aan MIN_INHOUD_WOORDEN in build-zotero-bundle.py: onder deze grens wordt de
-# bundle daar afgewezen. Een extractie die er niet overheen komt is dus per definitie
-# onbruikbaar, en er valt niets te verliezen door het met de naïeve strip te proberen.
-MIN_ARTIKEL_WOORDEN = 300
+def extract_article_text(raw_html: str) -> str:
+    """Haal de artikeltekst uit snapshot-HTML, zonder menu's, reclame en reacties.
 
-
-def extract_article_text(raw_html: str, url: str = "") -> str:
-    """Haal de hoofd-artikeltekst uit snapshot-HTML — nav/ads/comments/boilerplate eruit.
-
-    Volledige-pagina-snapshots (vooral van sites met veel reacties) bevatten enorm veel
-    boilerplate; de oude naïeve tag-strip zette dat allemaal in de bundle → trage ingest +
-    vervuilde concept-extractie. trafilatura vindt de hoofd-content; komt daar te weinig
-    uit, dan valt het terug op de naïeve strip zodat we nooit naar 'leeg' regresseren.
-
-    **De toets was tot 22 aug 2026 `if extracted and extracted.strip()`** — oftewel:
-    bestáát er output. Dat is geen bruikbaar criterium, want een degeneratieve extractie
-    is niet leeg: trafilatura kan enkele tientallen woorden geven waar de naïeve strip er
-    honderden vindt, ook bij een volwaardige snapshot (`<p>`-tags, `<article>`-elementen,
-    geen JS-shell). Zo'n item komt met de naïeve strip ruim door de bundeldrempel; met
-    trafilatura strandt het op `status: "leeg"` en blijft het in de `_inbox` hangen.
-
-    Waarom een *absolute* ondergrens en geen verhouding: trafilatura's bestaansreden is
-    juist dat zijn output veel kleiner is dan de naïeve strip (een pagina kan van ~170 KB
-    naar ~5 KB gaan). "Kleiner dan naïef" is dus normaal en geen faalsignaal. Wat hier telt is
-    dat het resultaat te klein is om een artikel te kúnnen zijn.
+    Er is bewust geen terugval op de hele pagina: bij een kort artikel is het meeste daarvan
+    menutekst en koppen van andere artikelen, en de wiki-motor maakt daar begrippen van.
+    Te weinig schone tekst geeft dus een lege string en daarmee een bundle met status `leeg`.
+    Ontbreekt trafilatura, dan stopt het script met een fout in plaats van stil rommel te leveren.
     """
-    extracted = ""
-    try:
-        import trafilatura
-        extracted = trafilatura.extract(
-            raw_html, include_comments=False, include_tables=True,
-            url=url or None,
-        ) or ""
-    except Exception as exc:  # trafilatura ontbreekt of faalt → fallback
-        print(f"  trafilatura niet gebruikt ({exc}) — val terug op naïeve strip", file=sys.stderr)
-
-    tekst = extracted.strip()
-    if len(tekst.split()) >= MIN_ARTIKEL_WOORDEN:
-        return tekst
-
-    naief = _naive_html_to_text(raw_html)
-    gekozen = _kies_tekst(tekst, naief)
-    if gekozen is naief and tekst:
-        print(f"  trafilatura gaf {len(tekst.split())} woorden waar de naïeve strip er "
-              f"{len(naief.split())} vindt — naïeve strip gebruikt", file=sys.stderr)
-    return gekozen
+    import trafilatura
+    return _bruikbaar(trafilatura.extract(raw_html, include_comments=False, include_tables=True))
 
 
-def _kies_tekst(getrokken: str, naief: str) -> str:
-    """Kiest tussen de trafilatura-extractie en de naïeve tag-strip.
+def _bruikbaar(tekst: str | None) -> str:
+    """De tekst als hij lang genoeg is voor een artikel, anders leeg. Los testbaar zonder trafilatura."""
+    tekst = (tekst or "").strip()
+    return tekst if len(tekst.split()) >= MIN_ARTIKEL_WOORDEN else ""
 
-    Apart gehouden zodat de beslissing testbaar is zonder trafilatura (de CI installeert
-    niets). De regel: haalt de extractie de bundeldrempel, dan wint hij — dát is waar
-    trafilatura voor is. Haalt hij hem niet, dan wordt de bundle toch afgewezen en is de
-    keuze er een tussen boilerplate en niets; pak dan wat het meeste oplevert.
-    """
-    if len(getrokken.split()) >= MIN_ARTIKEL_WOORDEN:
-        return getrokken
-    return naief if len(naief.split()) > len(getrokken.split()) else getrokken
+
+def snapshot_pad(attachment: dict, storage: Path) -> Path | None:
+    """Het HTML-bestand van een snapshot: het gekoppelde bestand, of dat in de Zotero-opslag."""
+    data = attachment["data"]
+    if data.get("linkMode") == "linked_file":
+        kandidaten = [Path(data["path"])] if data.get("path") else []
+    else:
+        kandidaten = sorted((storage / attachment["key"]).glob("*.html"))
+    return next((p for p in kandidaten if p.is_file()), None)
 
 
 def main():
@@ -188,23 +156,21 @@ def main():
     attachment_link_mode = attachments[0]["data"].get("linkMode", "")
     attachment_path = attachments[0]["data"].get("path", "")
 
-    # Haal volledige tekst op
-    content = ""
-    try:
-        result = client.fulltext_item(attachment_key)
-        content = result.get("content", "")
-    except Exception as _ft_err:
-        pass  # zie fallback hieronder
+    # Webpagina: eerst het opgeslagen bestand opschonen. De fulltext-index van Zotero bevat de
+    # hele pagina, dus die telt alleen als er geen bestand is.
+    snapshot = None
+    if attachment_type == "text/html":
+        snapshot = snapshot_pad(attachments[0], Path.home() / "Zotero" / "storage")
 
-    # Fallback voor linked_file HTML-snapshots: het bestand staat op het opgegeven pad
-    # (bijv. ~/Zotero/Snapshots/), niet in ~/Zotero/storage/{attachment_key}/.
-    if not content and attachment_type == "text/html" and attachment_link_mode == "linked_file" and attachment_path:
-        linked = Path(attachment_path)
-        if linked.exists():
-            raw_html = linked.read_text(encoding="utf-8", errors="replace")
-            content = extract_article_text(raw_html)
-            print(f"  Linked snapshot gelezen: {linked.name} ({len(content):,} tekens, schoongemaakt)",
-                  file=sys.stderr)
+    content = ""
+    if snapshot:
+        content = extract_article_text(snapshot.read_text(encoding="utf-8", errors="replace"))
+        print(f"  Snapshot gelezen: {snapshot.name} ({len(content):,} tekens, schoongemaakt)", file=sys.stderr)
+    else:
+        try:
+            content = client.fulltext_item(attachment_key).get("content", "")
+        except Exception:
+            pass  # zie de fallbacks hieronder
 
     # Fallback voor linked_file text/plain (transcripten): lees direct van het opgegeven pad.
     if not content and attachment_type == "text/plain" and attachment_link_mode == "linked_file" and attachment_path:
@@ -212,16 +178,6 @@ def main():
         if linked.exists():
             content = linked.read_text(encoding="utf-8", errors="replace")
             print(f"  Linked transcript gelezen: {linked.name} ({len(content):,} tekens)", file=sys.stderr)
-
-    # Fallback voor imported_file HTML-snapshots: lees het bestand uit ~/Zotero/storage/{attachment_key}/.
-    if not content and attachment_type == "text/html":
-        storage_dir = Path.home() / "Zotero" / "storage" / attachment_key
-        html_files = sorted(storage_dir.glob("*.html")) if storage_dir.exists() else []
-        if html_files:
-            raw_html = html_files[0].read_text(encoding="utf-8", errors="replace")
-            content = extract_article_text(raw_html)
-            print(f"  Snapshot uit storage: {html_files[0].name} ({len(content):,} tekens, schoongemaakt)",
-                  file=sys.stderr)
 
     # Fallback voor PDF: pyzotero gebruikt het web-gebruiker-ID ook in lokale modus,
     # waardoor /users/<nummer>/... 404 geeft. Direct via de lokale REST API met /users/0/.

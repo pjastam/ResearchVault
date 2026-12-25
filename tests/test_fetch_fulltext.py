@@ -1,14 +1,17 @@
 """
-test_fetch_fulltext.py — tests voor de keuze tussen trafilatura en de naïeve strip.
+test_fetch_fulltext.py — tests voor de opschoning van webpagina's.
 
 Draait op kale stdlib (de CI heeft geen pip-install-stap en dus geen trafilatura); de
-beslissing zit daarom in `_kies_tekst()`, los van de extractie zelf. Het bestand draagt
-een hyphen en is niet gewoon importeerbaar; vandaar de importlib-omweg.
+beslissing zit daarom in `_bruikbaar()` en `snapshot_pad()`, los van de extractie zelf. Het
+bestand draagt een hyphen en is niet gewoon importeerbaar; vandaar de importlib-omweg.
 """
 import importlib.util
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent / "bin"
 
@@ -29,60 +32,55 @@ def woorden(n):
     return " ".join(["woord"] * n)
 
 
-class TestKiesTekst(unittest.TestCase):
-    """Regressietests bij artikelen die strandden op een degeneratieve extractie.
+class TestBruikbaar(unittest.TestCase):
+    def test_grens(self):
+        self.assertEqual(ff._bruikbaar(woorden(74)), "")
+        self.assertEqual(len(ff._bruikbaar(woorden(75)).split()), 75)
 
-    De oude toets was `if extracted and extracted.strip()` — bestáát er output. Een
-    degeneratieve extractie is niet leeg en glipte daar dus doorheen.
-    """
+    def test_niets_gevonden(self):
+        self.assertEqual(ff._bruikbaar(None), "")
+        self.assertEqual(ff._bruikbaar("  "), "")
 
-    # De gemeten woordentellingen: (item, trafilatura, naïeve strip)
-    GEMETEN = [("ITEM0001", 58, 498), ("ITEM0003", 183, 587),
-               ("ITEM0004", 52, 966), ("ITEM0005", 239, 717)]
 
-    def test_de_vier_gemeten_gevallen_vallen_terug(self):
-        for naam, n_traf, n_naief in self.GEMETEN:
-            with self.subTest(item=naam):
-                gekozen = ff._kies_tekst(woorden(n_traf), woorden(n_naief))
-                self.assertEqual(len(gekozen.split()), n_naief,
-                                 f"{naam} had de naïeve strip moeten krijgen")
+class TestExtractie(unittest.TestCase):
+    def _met_nep_trafilatura(self, uitkomst):
+        nep = types.SimpleNamespace(extract=lambda *a, **k: uitkomst)
+        with mock.patch.dict(sys.modules, {"trafilatura": nep}):
+            return ff.extract_article_text("<nav>" + woorden(900) + "</nav>")
 
-    def test_de_vier_halen_daarna_de_bundeldrempel(self):
-        # Anders is de terugval zinloos: de bundle wordt dan alsnog afgewezen.
-        for naam, n_traf, n_naief in self.GEMETEN:
-            with self.subTest(item=naam):
-                gekozen = ff._kies_tekst(woorden(n_traf), woorden(n_naief))
-                self.assertGreaterEqual(len(gekozen.split()), ff.MIN_ARTIKEL_WOORDEN)
+    def test_kort_artikel_blijft_schoon(self):
+        self.assertEqual(len(self._met_nep_trafilatura(woorden(91)).split()), 91)
 
-    def test_geslaagde_extractie_wint_ook_al_is_naief_veel_groter(self):
-        # Dít is waar trafilatura voor bestaat (een nieuwspagina: ~170 KB → ~5 KB). Een kleinere
-        # uitkomst is normaal en mag nooit als faalsignaal gelden.
-        gekozen = ff._kies_tekst(woorden(1200), woorden(30000))
-        self.assertEqual(len(gekozen.split()), 1200)
+    def test_mislukte_opschoning_geeft_nooit_de_hele_pagina(self):
+        self.assertEqual(self._met_nep_trafilatura(woorden(20)), "")
+        self.assertEqual(self._met_nep_trafilatura(None), "")
 
-    def test_precies_op_de_drempel_wint_de_extractie(self):
-        gekozen = ff._kies_tekst(woorden(ff.MIN_ARTIKEL_WOORDEN), woorden(9000))
-        self.assertEqual(len(gekozen.split()), ff.MIN_ARTIKEL_WOORDEN)
 
-    def test_een_woord_onder_de_drempel_valt_terug(self):
-        gekozen = ff._kies_tekst(woorden(ff.MIN_ARTIKEL_WOORDEN - 1), woorden(9000))
-        self.assertEqual(len(gekozen.split()), 9000)
+class TestSnapshotPad(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.map = Path(tmp.name)
 
-    def test_naief_kleiner_dan_extractie_verandert_niets(self):
-        # Beide te kort; de naïeve strip levert minder op → geen reden om te wisselen.
-        gekozen = ff._kies_tekst(woorden(120), woorden(40))
-        self.assertEqual(len(gekozen.split()), 120)
+    def _bijlage(self, **data):
+        return {"key": "BIJL0001", "data": data}
 
-    def test_lege_extractie_pakt_de_naieve_strip(self):
-        # Het oorspronkelijke geval waar de terugval voor bedoeld was; blijft werken.
-        self.assertEqual(len(ff._kies_tekst("", woorden(500)).split()), 500)
+    def test_gekoppeld_bestand(self):
+        pad = self.map / "a.html"
+        pad.write_text("x")
+        self.assertEqual(ff.snapshot_pad(self._bijlage(linkMode="linked_file", path=str(pad)), self.map), pad)
 
-    def test_allebei_leeg(self):
-        self.assertEqual(ff._kies_tekst("", ""), "")
+    def test_bestand_in_de_opslag(self):
+        pad = self.map / "BIJL0001" / "b.html"
+        pad.parent.mkdir()
+        pad.write_text("x")
+        self.assertEqual(ff.snapshot_pad(self._bijlage(linkMode="imported_url"), self.map), pad)
 
-    def test_drempel_gelijk_aan_de_bundelguard(self):
-        # Loopt die uit de pas, dan redt de terugval bundles die alsnog worden afgewezen.
-        self.assertEqual(ff.MIN_ARTIKEL_WOORDEN, 300)
+    def test_geen_bestand(self):
+        weg = str(self.map / "weg.html")
+        self.assertIsNone(ff.snapshot_pad(self._bijlage(linkMode="linked_file", path=weg), self.map))
+        self.assertIsNone(ff.snapshot_pad(self._bijlage(linkMode="linked_file"), self.map))
+        self.assertIsNone(ff.snapshot_pad(self._bijlage(linkMode="imported_url"), self.map))
 
 
 if __name__ == "__main__":

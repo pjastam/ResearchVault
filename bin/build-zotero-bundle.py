@@ -169,17 +169,20 @@ _LEEGTE_HINT_ONBEKEND = ("Geen bruikbare tekst in de bundle. Controleer welke bi
                          "Zotero-item heeft en of daar tekst uit te halen valt. Niet ingesten.")
 
 
-def _leegte_hint(bundle_path: Path, item_key: str) -> str:
-    """Kiest de hint die past bij het brontype uit de frontmatter van de bundle."""
-    source_type = ""
+def _brontype(bundle_path: Path) -> str:
+    """Het source_type uit de frontmatter van de bundle; leeg als het ontbreekt."""
     try:
         for regel in bundle_path.read_text(encoding="utf-8").splitlines()[:30]:
             if regel.startswith("source_type:"):
-                source_type = regel.split(":", 1)[1].strip()
-                break
+                return regel.split(":", 1)[1].strip()
     except OSError:
         pass
-    sjabloon = _LEEGTE_HINTS.get(source_type, _LEEGTE_HINT_ONBEKEND)
+    return ""
+
+
+def _leegte_hint(bundle_path: Path, item_key: str) -> str:
+    """Kiest de hint die past bij het brontype uit de frontmatter van de bundle."""
+    sjabloon = _LEEGTE_HINTS.get(_brontype(bundle_path), _LEEGTE_HINT_ONBEKEND)
     return sjabloon.format(key=item_key)
 
 
@@ -349,6 +352,10 @@ def build_bundle(item_key: str) -> Path:
 # voor concept-extractie. olw meldt dat niet — die ingest gewoon en levert nul of enkele
 # loze concepten op, wat pas opvalt als iemand de wiki naloopt.
 MIN_INHOUD_WOORDEN = 300
+# Een nieuwsbericht is vaak korter. Voor `web` telt daarom een lagere grens, maar dan alleen over
+# de volledige tekst: een abstract of notitie mag een mislukte snapshot niet verbergen.
+# Gelijk aan MIN_ARTIKEL_WOORDEN in fetch-fulltext.py.
+MIN_WEBTEKST_WOORDEN = 75
 
 
 def inhoudsomvang(pad: Path) -> int:
@@ -359,6 +366,14 @@ def inhoudsomvang(pad: Path) -> int:
         if eind != -1:
             tekst = tekst[eind + 4:]
     return len(tekst.split())
+
+
+def is_leeg(pad: Path) -> bool:
+    """Draagt de bundle te weinig tekst om te ingesten?"""
+    if _brontype(pad) != "web":
+        return inhoudsomvang(pad) < MIN_INHOUD_WOORDEN
+    volledig = pad.read_text(encoding="utf-8", errors="ignore").partition("\n## Volledige tekst\n")[2]
+    return len(volledig.split()) < MIN_WEBTEKST_WOORDEN
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
@@ -397,7 +412,7 @@ def main() -> None:
     # De guard geldt inmiddels voor élk brontype, niet alleen PDF's; `_leegte_hint()` kiest
     # daarom de melding die bij de bron past. Zie de toelichting daar.
     woorden = inhoudsomvang(bundle_path)
-    if woorden < MIN_INHOUD_WOORDEN:
+    if is_leeg(bundle_path):
         print(json.dumps({
             "status": "leeg",
             "path": str(rel),
