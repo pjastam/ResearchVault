@@ -230,6 +230,9 @@ def run(verb: str, vault, **args) -> dict:
         return plan
 
     log_path = Path(plan["log"])
+    # De backend kan in de vault schrijven, deze dispatcher ook daarbuiten: volg op de logplek nooit een koppeling.
+    if log_path.parent.is_symlink():
+        return _err(f"{LOG_DIR_NAME} is een symlink; geweigerd", returncode=None, log=str(log_path))
     try:
         log_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         # chmod mag alleen de eigenaar doen; een ander account kan via een ACL schrijven.
@@ -248,7 +251,8 @@ def run(verb: str, vault, **args) -> dict:
         # dispatcher-eigen tekst (verb + tijdstempel), geen subprocess-uitvoer, en
         # houdt opeenvolgende runs uit elkaar. Flush vóór subprocess.run, anders
         # belandt de header ná de uitvoer die het kind naar dezelfde fd schrijft.
-        with open(log_path, "a", encoding="utf-8") as lf:
+        with open(log_path, "a", encoding="utf-8",
+                  opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW, 0o600)) as lf:
             if os.fstat(lf.fileno()).st_uid == os.getuid():
                 os.chmod(log_path, 0o600)
             stamp = datetime.now().astimezone().isoformat(timespec="seconds")

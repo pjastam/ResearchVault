@@ -429,6 +429,22 @@ class TestRun(unittest.TestCase):
             self.assertEqual(log.parent.stat().st_mode & 0o777, 0o700)
             self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
+    def test_symlink_at_log_location_is_refused(self):
+        for what in ("compile.log", ""):
+            with self.subTest(what or "map"), tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as buiten:
+                v = make_vault(t)
+                doel = Path(buiten) / "compile.log"
+                doel.write_text("ongemoeid", encoding="utf-8")
+                if what:
+                    (v / ".wiki-backend").mkdir()
+                    (v / ".wiki-backend" / what).symlink_to(doel)
+                else:
+                    (v / ".wiki-backend").symlink_to(buiten)
+                res = wiki_backend.run("compile", v)
+                self.assertEqual(res["status"], "error")
+                self.assertIsNone(res["returncode"])
+                self.assertEqual(doel.read_text(encoding="utf-8"), "ongemoeid")
+
     def test_non_owner_skips_chmod_and_still_runs(self):
         """Een proces onder een ander account kan via een ACL in de logmap van de
         eigenaar schrijven; chmod mag alleen de eigenaar en geeft daar EPERM."""
