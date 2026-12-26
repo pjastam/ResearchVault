@@ -17,7 +17,27 @@ drafts_dir = "wiki/.drafts"
 timeout    = 1800
 timeout_approve = 120
 timeout_reject  = 120
+# olw en synto eindigen ook met 0 als een bron mislukt; dit patroon in de uitvoer telt als fout.
+fail_pattern = 'Failed: [1-9]|[1-9][0-9]* article\(s\) failed'
 ingest  = "{bin} ingest {file} --vault {vault}"
 compile = "{bin} compile --vault {vault}"
 approve = "{bin} approve {draft} --vault {vault}"
 reject  = "{bin} reject {draft} --vault {vault}[ --feedback {feedback}]"
+
+[backends.synto]
+invocation = "cli"
+locality   = "local"
+bin        = "~/.local/bin/synto"
+config     = "synto.toml"         # backend-eigen config; niet van ResearchVault
+state_dir  = ".synto"
+drafts_dir = "wiki/.drafts"
+timeout    = 3600
+timeout_approve = 120
+timeout_reject  = 120
+fail_pattern = 'Failed: [1-9]|[1-9][0-9]* article\(s\) failed'
+# De vault is de werkmap; synto vindt hem daar zelf.
+ingest  = "{bin} ingest {file}"
+compile = ""                      # begrippen schrijft synto alleen op verzoek
+session_hint = "synto compile --concept '<begrip>' in de vaultmap"
+approve = "{bin} approve {draft}"
+reject  = "{bin} reject {draft}[ --feedback {feedback}]"

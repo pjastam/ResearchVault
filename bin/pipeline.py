@@ -96,7 +96,8 @@ def intake() -> int:
     if rc:
         log(f"WAARSCHUWING: index-score snapshot gefaald (exit {rc}) -- de inbox-pagina meldt dit zelf")
 
-    rc = stap([py, CODE / "inbox-drain.py"], 900)
+    # Ruimer dan de grens per bron in wiki-backend.toml: deze grens stopt hard en laat een lopende backend achter.
+    rc = stap([py, CODE / "inbox-drain.py"], 7200)
     if rc:
         log(f"WAARSCHUWING: inbox-drain gefaald (exit {rc}) -- wachtrij en itemlijst niet bijgewerkt")
 

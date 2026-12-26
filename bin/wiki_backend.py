@@ -38,6 +38,9 @@ REQUIRED_CONFIDENTIAL_KEYS = ("state_dir", "force_args")
 
 VERBS = ("ingest", "compile", "approve", "reject", "capture")
 
+# Seconden tussen het nette stopsignaal en de harde stop bij een timeout.
+STOP_WAIT = 10
+
 
 def _err(msg: str, **extra) -> dict:
     return {"status": "error", "error": msg, **extra}
@@ -180,6 +183,12 @@ def render(verb: str, vault, **args) -> dict:
     if timeout is None:
         return _err(f"geen timeout voor verb '{verb}' — zet timeout of timeout_{verb}")
 
+    fail_pattern = cfg.get("fail_pattern", "")
+    try:
+        re.compile(fail_pattern)
+    except (re.error, TypeError) as exc:
+        return _err(f"fail_pattern in [backends.{loaded['backend']}] is ongeldig: {exc}")
+
     values = {
         "vault": vpath,
         "bin": str(Path(cfg["bin"]).expanduser()) if cfg.get("bin") else "",
@@ -210,7 +219,8 @@ def render(verb: str, vault, **args) -> dict:
         command += shlex.split(cfg["force_args"])
 
     log_path = Path(vpath) / LOG_DIR_NAME / f"{verb}.log"
-    return {"status": "ok", "command": command, "timeout": timeout, "log": str(log_path)}
+    return {"status": "ok", "command": command, "timeout": timeout, "log": str(log_path),
+            "fail_pattern": fail_pattern}
 
 
 def run(verb: str, vault, **args) -> dict:
@@ -244,10 +254,19 @@ def run(verb: str, vault, **args) -> dict:
             stamp = datetime.now().astimezone().isoformat(timespec="seconds")
             lf.write(f"\n===== {verb} · {stamp} =====\n")
             lf.flush()
-            proc = subprocess.run(
-                plan["command"], stdout=lf, stderr=lf,
-                timeout=plan["timeout"], cwd=plan_cwd(vault),
-            )
+            start = lf.tell()
+            with subprocess.Popen(plan["command"], stdout=lf, stderr=lf, cwd=plan_cwd(vault)) as proc:
+                try:
+                    proc.wait(plan["timeout"])
+                except BaseException:
+                    # Eerst netjes: de backend kan een omhulsel zijn dat zijn eigen kinderen
+                    # moet opruimen. Een harde stop laat die kinderen doorlopen.
+                    proc.terminate()
+                    try:
+                        proc.wait(STOP_WAIT)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise
     except subprocess.TimeoutExpired:
         return _err(f"{verb} timeout na {plan['timeout']}s, zie {log_path.name}",
                     returncode=None, log=str(log_path))
@@ -262,6 +281,14 @@ def run(verb: str, vault, **args) -> dict:
         # Log-inhoud NOOIT teruggeven — alleen de code en de bestandsnaam.
         return _err(f"{verb} faalde (exit {proc.returncode}), zie {log_path.name}",
                     returncode=proc.returncode, log=str(log_path))
+    if plan["fail_pattern"]:
+        # Een backend kan een mislukking alleen in zijn uitvoer melden en toch met 0 eindigen.
+        with open(log_path, "rb") as lf:
+            lf.seek(start)
+            output = lf.read().decode("utf-8", errors="replace")
+        if re.search(plan["fail_pattern"], output):
+            return _err(f"{verb} meldde een mislukking, zie {log_path.name}",
+                        returncode=0, log=str(log_path))
     return {"status": "ok", "returncode": 0, "log": str(log_path)}
 
 

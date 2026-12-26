@@ -502,6 +502,41 @@ compile = "{{bin}} compile --vault {{vault}}"
             self.assertEqual(res["status"], "error")
             self.assertIsNone(res["returncode"])
 
+    def _run_shell(self, t, script, timeout=30, extra=""):
+        v = Path(t)
+        (v / "s.sh").write_text(script, encoding="utf-8")
+        (v / "wiki-backend.toml").write_text(
+            'confidential = false\nbackend = "x"\n[backends.x]\ninvocation = "cli"\nlocality = "local"\n'
+            f'bin = "/bin/bash"\ntimeout = {timeout}\n{extra}\ncompile = "{{bin}} {{vault}}/s.sh"\n',
+            encoding="utf-8")
+        return wiki_backend.run("compile", v)
+
+    def test_timeout_lets_the_command_clean_up(self):
+        with tempfile.TemporaryDirectory() as t:
+            res = self._run_shell(t, 'trap "touch opgeruimd" EXIT\nsleep 5 & wait\n', timeout=1)
+            self.assertEqual(res["status"], "error")
+            self.assertTrue((Path(t) / "opgeruimd").exists())
+
+    def test_timeout_kills_a_command_that_ignores_the_signal(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(wiki_backend, "STOP_WAIT", 1):
+            res = self._run_shell(t, 'trap "" TERM\nfor i in 1 2 3 4 5 6 7 8; do sleep 1; done\ntouch klaar\n', timeout=1)
+            self.assertEqual(res["status"], "error")
+            self.assertFalse((Path(t) / "klaar").exists())
+
+    def test_fail_pattern_turns_exit_zero_into_error(self):
+        pattern = "fail_pattern = 'Failed: [1-9]'"
+        with tempfile.TemporaryDirectory() as t:
+            res = self._run_shell(t, 'echo "geheim Failed: 1"\n', extra=pattern)
+            self.assertEqual((res["status"], res["returncode"]), ("error", 0))
+            self.assertNotIn("geheim", repr(res))
+            # De vorige mislukking staat nog in hetzelfde log en telt niet mee.
+            self.assertEqual(self._run_shell(t, 'echo "Failed: 0"\n', extra=pattern)["status"], "ok")
+
+    def test_invalid_fail_pattern_is_error(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(self._run_shell(t, "true\n", extra="fail_pattern = '('")["status"], "error")
+
     def test_skipped_passes_through_without_subprocess(self):
         with tempfile.TemporaryDirectory() as t:
             v = Path(t)

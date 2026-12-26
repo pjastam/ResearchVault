@@ -27,6 +27,8 @@ wiki/.drafts/*
 # volledig buiten git
 .cache/
 .olw/
+.synto/
+synto.toml
 authoring
 
 # transiënte olw run-logs (compile/ingest stdout) — kunnen broninhoud bevatten

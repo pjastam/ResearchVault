@@ -34,7 +34,7 @@ class Aanvoer(unittest.TestCase):
     def test_volgorde_tijdslimieten_en_markeerregels(self):
         rc, gedaan, regels = draai(pipeline.intake)
         self.assertEqual(rc, 0)
-        self.assertEqual(gedaan, [("index-score.py", 300), ("inbox-drain.py", 900),
+        self.assertEqual(gedaan, [("index-score.py", 300), ("inbox-drain.py", 7200),
                                   ("enrich-inbox.py", 600), ("feedreader-score.py", 600)])
         self.assertEqual(regels, [
             "--- 1/6: zotero update-db ---", "--- zotero update-db klaar ---",
