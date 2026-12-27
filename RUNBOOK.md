@@ -118,7 +118,7 @@ Two things to know before step 6:
   [Tailscale](#tailscale-reaching-the-feeds-and-the-review-page-from-other-devices)) delivers
   outside traffic there. Never combine this setting with a public tunnel.
 - **After a bundle is built, a Go hands it to the configured wiki backend.** The repository
-  ships with `backend = "olw"` in `vault/wiki-backend.toml`. Without that tool installed, set
+  ships with `backend = "synto"` in `vault/wiki-backend.toml`. Without that tool installed, set
   the backend to `none` as described under
   [Without a wiki backend](#without-a-wiki-backend); the chain then stops at `raw/`.
 
@@ -323,8 +323,10 @@ the learning loop.
 
 The chain delivers bundles to `vault/raw/`. Turning them into a wiki is done by the backend
 named in `vault/wiki-backend.toml`: that file says which command receives a bundle, and the
-backend keeps its own configuration (for olw: `vault/wiki.toml`). The author currently uses
-olw (obsidian-llm-wiki), which is no longer maintained; the choice of a successor is open.
+backend keeps its own configuration (for synto: `vault/synto.toml`, not in the repository). Since
+December 2026 the author uses synto 0.8.0, the successor of olw (obsidian-llm-wiki). A Go only
+ingests the bundle; articles are written on request, with `synto compile --concept "<concept>"`,
+and approved with `synto review`. The olw block stays in the file as a way back.
 
 #### Without a wiki backend
 
@@ -346,7 +348,8 @@ is still waiting", and the item then stays in `_inbox`.
 ### Claude Code
 
 Claude Code can drive the same chain in a terminal session through the skill in
-`.claude/skills/`. `./setup.sh` writes its permission settings and the olw configuration. It is
+`.claude/skills/`. `./setup.sh` writes its permission settings and, if the backend is olw, the olw
+configuration. It is
 a convenience, not a requirement: nothing in the chain needs it. Source text never goes into
 the session; the scripts return status objects only.
 
