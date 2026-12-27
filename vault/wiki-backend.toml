@@ -5,7 +5,7 @@
 # afgesteld. De modelkeuze staat in de backend-eigen config (voor olw: wiki.toml).
 
 confidential = false
-backend      = "olw"
+backend      = "synto"
 
 [backends.olw]
 invocation = "cli"
