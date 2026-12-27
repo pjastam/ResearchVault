@@ -18,7 +18,7 @@ Verifieer bij elke sessie vóór de eerste actie of de services beschikbaar zijn
 # Zotero bereikbaar?
 curl -s "http://localhost:23119/api/users/0/collections?limit=1" | head -c 80
 
-# Ollama bereikbaar + mistral-small:22b aanwezig (olw-model; qwen3.5:9b voor fallback-scripts)?
+# Ollama bereikbaar + het model uit `vault/synto.toml` aanwezig (wiki-motor; qwen3.5:9b voor fallback-scripts)?
 curl -s http://localhost:11434/api/tags | python3 -c "import sys,json; m=[x['name'] for x in json.load(sys.stdin)['models']]; print('Ollama OK:', m)"
 ```
 
@@ -31,15 +31,15 @@ Als Ollama niet bereikbaar is: meld dit en stel de sessie uit.
 - Gebruik #tags voor thematische categorisatie
 - Bestandsnamen: gebruik koppeltekens, geen spaties
   - `raw/`-bundles: `{citekey}__{itemKey}.md` (door `build-zotero-bundle.py`); `raw/notes/`: stabiele slug (door `promote-to-raw.py`)
-  - `wiki/`-pagina's: naam = het concept/de bron, door olw gegenereerd — niet handmatig opgeven
+  - `wiki/`-pagina's: naam = het concept/de bron, door de wiki-motor (synto) geschreven — niet handmatig opgeven
 
 ## Vault-structuur
 
 | Map | Paginatype | Inhoud |
 | --- | --- | --- |
-| `raw/` | Canonieke bronlaag | Één bundle per Zotero-item (`{citekey}__{itemKey}.md`) — verbatim frontmatter, abstract, notities, PDF-annotaties, volledige tekst; geen LLM-bewerking. De input voor olw. |
+| `raw/` | Canonieke bronlaag | Één bundle per Zotero-item (`{citekey}__{itemKey}.md`) — verbatim frontmatter, abstract, notities, PDF-annotaties, volledige tekst; geen LLM-bewerking. De invoer voor synto. |
 | `raw/notes/` | Eigen denkwerk | Gepromote snapshots van rijpe authoring-notities (via `promote-to-raw.py`), gemarkeerd `source_type: personal` |
-| `wiki/` | olw-gegenereerd | Volledig door olw beheerd: conceptpagina's, `sources/` (per-bron), `syntheses/` (thematisch). Vervangt het oude `literature/`. `olw review` = de menselijke gate; `wiki/.drafts/` = staging vóór goedkeuring. |
+| `wiki/` | Door synto geschreven | Volledig door synto beheerd: conceptpagina's en `sources/` (per-bron). Vervangt het oude `literature/`. `synto review` = de menselijke gate; `wiki/.drafts/` = staging vóór goedkeuring. |
 | `authoring/notes/` | Eigen denkwerk (bron) | Persoonlijke werknotities, bron voor `promote-to-raw.py`. `authoring/` is een echte map met per-item symlinks naar de plek waar je notities werkelijk staan (venster, gitignored); géén vault-native `notes/`-map. |
 | `.cache/` | — | Ruwe/temp input die nog verwerkt moet worden |
 
@@ -66,7 +66,7 @@ Daarna volgen verbatim: abstract, Zotero-notities, PDF-annotaties per pagina, en
 
 **Let op:** schrijf tags zónder `#` in de frontmatter (bijv. `[beleid, zorg]`). Obsidian voegt de `#` automatisch toe in de UI. Een `#` binnen een YAML-array breekt de frontmatter-parse.
 
-**Wiki-pagina's worden door olw gegenereerd** uit de `raw/`-bundles (`olw compile`) en verschijnen eerst als drafts in `wiki/.drafts/`; jij keurt ze goed via **`olw review`** (de menselijke gate). De structuur en cross-links van de concept-/bronpagina's zijn olw's domein (aangestuurd via `wiki.toml`) — niet handmatig geschreven. Er zijn dus geen hand-geschreven literatuurnotities meer.
+**Wiki-pagina's worden door synto geschreven** uit de `raw/`-bundles, op verzoek per begrip (`synto compile --concept "<begrip>"`), en verschijnen eerst als drafts in `wiki/.drafts/`; jij keurt ze goed via **`synto review`** (de menselijke gate). De structuur en cross-links van de concept-/bronpagina's zijn het domein van synto (aangestuurd via `vault/synto.toml`) — niet handmatig geschreven. Een begrip hernoem je alleen via synto, niet in Obsidian of Finder. Drie soorten pagina's, met vaste woorden: een **begrippagina** (per begrip, door synto geschreven), een **bewaard antwoord** (`wiki/synthesis/`, alleen na `synto query --synthesize`: een antwoord op één vraag, een momentopname) en een **onderwerppagina** (blijvend, per onderwerp, groeit mee met de bronnen; die laag bestaat nog niet en synto maakt haar niet). Gebruik het kale woord "synthese" niet. Tot december 2026 was olw de wiki-motor; het blok voor olw staat nog in `vault/wiki-backend.toml` als terugweg. Er zijn dus geen hand-geschreven literatuurnotities meer.
 
 **Cross-link drempelwaarden** (leidraad, ook voor eigen aanvullingen): voeg een `[[link]]` toe als twee pagina's minstens twee gedeelde kernbegrippen delen, of bij een directe citatie-relatie. Geen links op oppervlakkige thema-overeenkomst alleen.
 
@@ -77,12 +77,12 @@ Daarna volgen verbatim: abstract, Zotero-notities, PDF-annotaties per pagina, en
 
 ## Zotero-workflow
 - Gebruik Zotero MCP om papers op te halen via hun titel of sleutelwoorden
-- Verwerking loopt via de canonieke bronlaag: Zotero-item → `build-zotero-bundle.py` → `raw/{citekey}__{itemKey}.md` → `olw ingest` → `olw compile` → `olw review` → `wiki/`
-- Zotero-tags komen mee in de bundle-frontmatter; olw beheert de wiki-pagina's (geen handmatige literatuurnotities meer)
+- Verwerking loopt via de canonieke bronlaag: Zotero-item → `build-zotero-bundle.py` → `raw/{citekey}__{itemKey}.md` → `synto ingest` → `synto compile --concept` (op verzoek) → `synto review` → `wiki/`
+- Zotero-tags komen mee in de bundle-frontmatter; synto beheert de wiki-pagina's (geen handmatige literatuurnotities meer)
 
 ## Ingest-procedure
 
-olw compileert bestaande kennis — het genereert geen nieuwe kennis. De pijplijn draait lokaal; alleen JSON-status en tellingen bereiken Claude Code.
+synto verwerkt bestaande kennis — het genereert geen nieuwe kennis. De pijplijn draait lokaal; alleen JSON-status en tellingen bereiken Claude Code.
 
 **Stap 1 — Kwaliteitscheck (fase 2)**
 Beoordeel of het item de vault waard is via `index-score.py` (semantische relevantiescore t.o.v. je bibliotheek). Lage scores (🔴) worden niet ingest tenzij er een expliciete reden is.
@@ -96,7 +96,7 @@ Beoordeel of het item de vault waard is via `index-score.py` (semantische releva
 Voor eigen denkwerk: `promote-to-raw.py --note <pad>` → `raw/notes/`. Geen bron-inhoud bereikt Claude Code.
 
 **Status `leeg` (sinds 15 aug 2026).** Draagt de bundle minder dan 300 woorden body, dan is er
-geen bruikbare tekst en heeft ingesten geen zin — olw meldt dat niet zelf en levert dan nul of
+geen bruikbare tekst en heeft ingesten geen zin — de wiki-motor meldt dat niet zelf en levert dan nul of
 enkele loze concepten. Oorzaak is bijna altijd dat Zotero het PDF niet heeft geïndexeerd:
 `fetch-fulltext.py` haalt PDF-tekst uitsluitend uit Zotero's fulltext-index en kent geen
 OCR-fallback. Meestal heeft zo'n PDF **wél een tekstlaag**; soms niet (gescand, OCR nodig).
@@ -112,26 +112,28 @@ paywall, of tekst die pas via JavaScript laadt); `youtube`/`podcast` → eerst
 ingesten". Een melding die naar de verkeerde plek wijst kost méér tijd dan geen melding.
 Tests: `test_build_zotero_bundle.py`.
 
-**Stap 3 — Ingest + compile (olw)**
+**Stap 3 — Ingest en schrijven (synto)**
 ```bash
-olw ingest vault/raw/{...}.md --vault vault   # concept-extractie
-olw compile --vault vault                     # drafts → wiki/.drafts/
+# in de vaultmap
+synto ingest raw/{...}.md                 # concept-extractie
+synto compile --concept "<begrip>"        # draft → wiki/.drafts/, alleen op verzoek
 ```
-De feedreader-Go (`/api/inbox/go`, sinds 14 nov 2026 uitgevoerd door `inbox-drain.py`) en `promote-to-raw.py` doen de ingest automatisch; `compile` draai je gebatcht (kan traag zijn — grote-context prefill).
+De feedreader-Go (`/api/inbox/go`, sinds 14 nov 2026 uitgevoerd door `inbox-drain.py`) en `promote-to-raw.py` doen de ingest automatisch, via de ingang uit `vault/wiki-backend.toml`. Schrijven gebeurt niet gebatcht: alleen op verzoek, per begrip.
 
-**Modelkeuze staat niet in het commando.** Beide stappen lezen het model uit `vault/wiki.toml` — de enige modelbron. Geef `--fast-model` dus niet mee: dat overschrijft alleen ingest en zet ingest en compile stil op verschillende modellen.
+**Modelkeuze staat niet in het commando.** Beide stappen lezen het model uit `vault/synto.toml` — de enige modelbron.
 
 **Stap 4 — Human review (de gate)**
 ```bash
-olw review --vault vault
+# in de vaultmap
+synto review
 ```
 Per draft Go/No-go: approve → publiceren naar `wiki/`; reject → draft weg + rejection-feedback (voedt de leerloop). Claude leest geen draft-inhoud — jij beoordeelt in je eigen terminal.
 
 **Stap 5 — Cross-links & syntheses**
-olw legt cross-links en syntheses aan tijdens `compile`; `olw lint` / `olw maintain` bewaken de wiki-gezondheid (orphans, broken links, stubs).
+synto legt cross-links aan bij het schrijven.
 
 **Backend-routing:**
-- Concept-extractie, synthese, review-drafts → olw (mistral-small:22b, lokaal)
+- Concept-extractie, schrijven, review-drafts → synto (lokaal model uit `vault/synto.toml`)
 - Coördinatie, beslissingen, de review-gate → Claude (orchestrator) + jij
 - Navigatie, zoeken, link management → hyalo (geen LLM)
 
@@ -220,7 +222,7 @@ Dit doet:
 
 Optioneel: `--whisper-model base` of `--language en` om defaults te overschrijven; `--force` om te hertranscriberen (overschrijft bestaand transcript-bestand, maakt geen duplicaat).
 
-**Na Go: verwerk via `build-zotero-bundle.py` → `raw/` → olw** — zelfde als papers (zie Ingest-procedure). Het transcript zit als `.txt`-bijlage in het Zotero-item en komt zo mee in de bundle. olw genereert de wiki-pagina; timecodes/citaten worden niet als geverifieerde bron opgenomen.
+**Na Go: verwerk via `build-zotero-bundle.py` → `raw/` → synto** — zelfde als papers (zie Ingest-procedure). Het transcript zit als `.txt`-bijlage in het Zotero-item en komt zo mee in de bundle. synto schrijft de wiki-pagina op verzoek; timecodes/citaten worden niet als geverifieerde bron opgenomen.
 
 **Fallback:** `fetch-fulltext.py` leest de transcript-bijlage uit het Zotero-item (lokale API).
 
@@ -251,7 +253,7 @@ Tests: `tests/test_whisper_local.py` — 19 unittests op `_whisper_liep_af()`, `
 
 **Let op bij het bijhouden van `feedreader-list.txt`:** `load_feeds()` ontdubbelt niet. Staat een feed twee keer in de lijst, dan wordt hij elke run twee keer opgehaald én telt de dedup-sleutel `(feed_url, canonieke link)` elke aflevering dubbel — waardoor `link_is_shared` aanslaat en de items terugvallen op guid-only.
 
-**Na transcriptie:** verwerk via `build-zotero-bundle.py` → `raw/` → olw (zelfde als papers, zie Ingest-procedure). Het transcript zit als bijlage in het Zotero-item en komt mee in de bundle.
+**Na transcriptie:** verwerk via `build-zotero-bundle.py` → `raw/` → synto (zelfde als papers, zie Ingest-procedure). Het transcript zit als bijlage in het Zotero-item en komt mee in de bundle.
 
 ## Feedreader — RSS-filtering (feedreader-score.py)
 
@@ -334,7 +336,7 @@ De feedreader scoort RSS/YouTube/podcast-feeds automatisch op relevantie en prod
 - `http://localhost:8765/filtered-webpage.xml` — Atom-feed webartikelen voor NetNewsWire
 - `http://localhost:8765/filtered-youtube.xml` — Atom-feed YouTube voor NetNewsWire
 - `http://localhost:8765/filtered-podcast.xml` — Atom-feed podcasts voor NetNewsWire
-- `http://<tailnet-naam>:8765/inbox` — inbox-review pagina (iPad-vriendelijk). **Sinds 14 nov 2026 niet meer via `localhost`: verkeer van loopback, en dus ook van een publieke tunnel, krijgt 404; alleen adressen uit `FEEDREADER_INBOX_NETTEN` worden toegelaten (sinds 5 dec 2026; zonder die instelling is de inbox dicht).** De pagina en de foutteksten die ze toont zijn Engels (sinds 2 dec 2026); logregels, de JSON-sleutels en de melding blijven Nederlands. Toont Zotero `_inbox`-items gesorteerd op score met Go/No-go knoppen; beide knoppen leggen een verzoek in de wachtrij, `inbox-drain.py` voert het uit: Go → `build-zotero-bundle.py` → `raw/` + `olw ingest` + verwijder uit `_inbox`; No-go → verwijder uit `_inbox`. De ↻ in de kopregel vraagt een verse itemlijst aan (de herlaadknop van de browser doet dat niet). Bevat tevens een bulk-knop in de header (**✅ All ✅ items → Go (N)**) die alle openstaande `✅`-getagde items in één keer via het bestaande per-item `/api/inbox/go`-endpoint queuet (sequentieel, doorgaan-bij-fout; verschijnt alleen bij N>0). De statusbalk toont sinds 22 aug 2026 ook de **foutteksten** (ontdubbeld, want bij een bulk-run is dezelfde oorzaak meestal de helft van de lijst) — daarvóór stond er alleen `❌ N fout` en werd het `error`-veld van de job nergens gerenderd, waardoor een mislukte bulk-Go geen enkele aanwijzing gaf.
+- `http://<tailnet-naam>:8765/inbox` — inbox-review pagina (iPad-vriendelijk). **Sinds 14 nov 2026 niet meer via `localhost`: verkeer van loopback, en dus ook van een publieke tunnel, krijgt 404; alleen adressen uit `FEEDREADER_INBOX_NETTEN` worden toegelaten (sinds 5 dec 2026; zonder die instelling is de inbox dicht).** De pagina en de foutteksten die ze toont zijn Engels (sinds 2 dec 2026); logregels, de JSON-sleutels en de melding blijven Nederlands. Toont Zotero `_inbox`-items gesorteerd op score met Go/No-go knoppen; beide knoppen leggen een verzoek in de wachtrij, `inbox-drain.py` voert het uit: Go → `build-zotero-bundle.py` → `raw/` + `synto ingest` + verwijder uit `_inbox`; No-go → verwijder uit `_inbox`. De ↻ in de kopregel vraagt een verse itemlijst aan (de herlaadknop van de browser doet dat niet). Bevat tevens een bulk-knop in de header (**✅ All ✅ items → Go (N)**) die alle openstaande `✅`-getagde items in één keer via het bestaande per-item `/api/inbox/go`-endpoint queuet (sequentieel, doorgaan-bij-fout; verschijnt alleen bij N>0). De statusbalk toont sinds 22 aug 2026 ook de **foutteksten** (ontdubbeld, want bij een bulk-run is dezelfde oorzaak meestal de helft van de lijst) — daarvóór stond er alleen `❌ N fout` en werd het `error`-veld van de job nergens gerenderd, waardoor een mislukte bulk-Go geen enkele aanwijzing gaf.
 
   **Let op bij het beoordelen:** de knop filtert de `items`-array die bij het *laden* van de pagina is opgehaald. Tag je op de iPad in Zotero terwijl de pagina al open staat, dan ziet de knop die items niet — herlaad dan eerst. En de `✅`-tag wordt na verwerking niet verwijderd: filter je in de Zotero-app op die tag zónder de `_inbox`-collectie te selecteren, dan zie je de hele historie
 
@@ -342,7 +344,7 @@ De feedreader scoort RSS/YouTube/podcast-feeds automatisch op relevantie en prod
 - `GET  /api/inbox/items` — gecombineerde score + Zotero metadata per `_inbox`-item. **Antwoordt sinds 26 sep 2026 met een object, niet met een kale lijst:** `{"generated_at": <ISO8601|null>, "scores_status": "ok"|"ontbreekt"|"onleesbaar", "items": [...]}`. De scores komen uit `vault/.cache/inbox-scores.json` (zie § _inbox prioritering); `scores_status` is er zodat een ontbrekende of stukke snapshot als **melding** op de pagina landt in plaats van als een lijst die er gewoon ongesorteerd uitziet. Items zonder score houden `score: null` en sorteren achteraan — precies goed voor een item dat ná de laatste batchrun in de `_inbox` kwam
 - `GET  /api/inbox/jobs` — status van alle jobs (`pending`/`running`/`done`/`error`) uit `vault/.cache/inbox-jobs.json`, plus `paused` als de No-go-rem is aangeslagen
 - `GET  /api/inbox/summary/{key}` — leest `.cache/_summary_{key}.md` als die bestaat
-- `POST /api/inbox/go` · `nogo` · `summarize` — toetst alleen de vorm van `key` en legt een regel in `go_queue.jsonl` (`{"queued": true}`; loopt er al een job voor die sleutel, dan `{"queued": false}`). Al het andere uit de body wordt genegeerd. `inbox-drain.py` voert uit: Go = /research-pariteit (voor `videoRecording`/`podcast`/YouTube of een gecachete `audio_url` eerst `attach-transcript.py`, dan `build-zotero-bundle.py` + `olw ingest`, daarna uit `_inbox`); faalt de transcript-stap → job `error`, item blijft in `_inbox`. Niets hiervan is nog synchroon
+- `POST /api/inbox/go` · `nogo` · `summarize` — toetst alleen de vorm van `key` en legt een regel in `go_queue.jsonl` (`{"queued": true}`; loopt er al een job voor die sleutel, dan `{"queued": false}`). Al het andere uit de body wordt genegeerd. `inbox-drain.py` voert uit: Go = /research-pariteit (voor `videoRecording`/`podcast`/YouTube of een gecachete `audio_url` eerst `attach-transcript.py`, dan `build-zotero-bundle.py` + `synto ingest`, daarna uit `_inbox`); faalt de transcript-stap → job `error`, item blijft in `_inbox`. Niets hiervan is nog synchroon
 - `GET /api/inbox/selections` · `POST /api/inbox/select` — de blokken, en één klik daarop.
 - `POST /api/inbox/refresh` — vraagt de verwerker de itemlijst opnieuw uit Zotero te halen
 
@@ -418,8 +420,8 @@ Naast de **flow** (nieuwe items via de feedreader) kent de vault een **stock**-a
 
 - **Privacy-grens**: source content (volledige tekst van papers, podcasts, video's) gaat NOOIT naar de Anthropic API. Alleen JSON status-objecten en metadata mogen Claude Code bereiken vanuit de subagents.
 - **Systeem vs. instance**: deze repo is **publiek** en bevat het *systeem* — code, tests, mapstructuur, configuratiesjablonen, documentatie. Alles wat van deze specifieke vault is (broninhoud in `raw/`, gegenereerde pagina's in `wiki/`, runtime-state, logs) is *instance* en blijft buiten git. Bij twijfel: instance — een publieke push is niet terug te draaien, een gitignore-regel wel. Controleer vóór elke push of er niets van de instance in de commit zit. **Gitignore en backup zijn ontkoppeld**: wat buiten git blijft, heeft een eigen back-upregel nodig — anders valt het in geen enkele backuplaag.
-- **Subagent-patroon**: `build-zotero-bundle.py`, `promote-to-raw.py` en **olw** (ingest/compile/review) worden aangeroepen als lokale (sub)processen die alleen JSON-status of tellingen teruggeven. `summarize_item.py` (fase-2-previews) volgt hetzelfde patroon. Claude Code stuurt ze aan maar voert zelf geen inhoudsverwerking uit — draai-uitvoer van olw altijd naar een log, lees alleen exit-code/tellingen, nooit draft-/conceptinhoud.
-- **olw-model**: olw (concept-extractie + synthese) draait op `mistral-small:22b` (fast=heavy) via de vault-lokale `wiki.toml`; `olw review`/`olw compare`/`olw lint` zijn de kwaliteits-backstops. Wijzig het model alleen na een uitdrukkelijk besluit op basis van een vergelijking op eigen materiaal.
+- **Subagent-patroon**: `build-zotero-bundle.py`, `promote-to-raw.py` en **synto** (ingest/compile/review) worden aangeroepen als lokale (sub)processen die alleen JSON-status of tellingen teruggeven. `summarize_item.py` (fase-2-previews) volgt hetzelfde patroon. Claude Code stuurt ze aan maar voert zelf geen inhoudsverwerking uit — draai-uitvoer van synto altijd naar een log, lees alleen exit-code/tellingen, nooit draft-/conceptinhoud.
+- **Model van de wiki-motor**: synto (concept-extractie + schrijven) draait op het lokale model uit `vault/synto.toml` (fast=heavy, denken uit); `synto review` is de kwaliteitspoort. Wijzig het model alleen na een uitdrukkelijk besluit op basis van een vergelijking op eigen materiaal.
 - **`--hd`**: vervallen op 24 dec 2026. Broninhoud gaat nooit naar een cloudmodel, ook niet na bevestiging (zie de research-skill, § 6).
 - **LLM-backend**: alle AI-scripts (`summarize_item.py`, `attach-transcript.py`, `ollama-generate.py`) ondersteunen twee backends via `--backend ollama|mlx`. Default is `ollama` (localhost:11434). Stel `LLM_BACKEND=mlx` in `ResearchVault/.env` in om alle scripts op de MLX-server (localhost:8080, `mlx-community/Qwen3-8B-4bit`) te laten draaien. Een expliciete `--backend`-vlag wint altijd van de env var. Start MLX-server met: `python3 -m mlx_lm server --model mlx-community/Qwen3-8B-4bit`.
 - **Zotero**: de Zotero Web API (`api.zotero.org`) is **niet het standaardgedrag** — alle scripts gebruiken by default de lokale REST API op `localhost:23119`. Web API-aanroepen vinden alleen plaats als `ZOTERO_ACCESS=web` expliciet is ingesteld. Modus via omgevingsvariabele `ZOTERO_ACCESS`: `local` (default) — localhost:23119, vereist Zotero desktop; lezen zonder authenticatie, schrijven met de lokale sleutel van `zotero-mcp authorize-local`; `auto` — start Zotero als het niet draait (anders exit 1 na de wachttijd), dan local API; `web` — api.zotero.org, headless-safe, vereist `ZOTERO_API_KEY`, `ZOTERO_LIBRARY_ID` en `ZOTERO_INBOX_KEY` (de sleutel van je `_inbox`; in deze stand wordt hij niet opgezocht, om geen extra verzoeken naar api.zotero.org te sturen) uit `.env` in de wortel van de repo. Rationale per context: een geplande keten in een ingelogde sessie zet `auto` en kan Zotero dus zelf starten; interactieve sessies gebruiken de default `local`; `web` is voor een machine zonder Zotero desktop. Alle Zotero-aanroepen lopen via `bin/zotero_api.py`. Geen andere cloud-diensten.
@@ -436,9 +438,9 @@ Correcte aanpak voor het verwerken van een bron: bouw eerst de canonieke bundle 
 # → {"status": "ok", "path": "vault/raw/{citekey}__{itemKey}.md"}
 ```
 
-Voor eigen denkwerk: `bin/promote-to-raw.py --note <pad>` → `raw/notes/` (zelfde JSON-only patroon). Beide roepen intern `fetch-fulltext.py` / olw aan; geen bron-inhoud bereikt Claude Code als tool-output. De wiki-draft ontstaat daarna via `olw compile` (draai-uitvoer naar een log, nooit conceptinhoud tonen) en de menselijke `olw review`-gate.
+Voor eigen denkwerk: `bin/promote-to-raw.py --note <pad>` → `raw/notes/` (zelfde JSON-only patroon). Beide roepen intern `fetch-fulltext.py` / synto aan; geen bron-inhoud bereikt Claude Code als tool-output. De wiki-draft ontstaat daarna op verzoek via `synto compile --concept` (draai-uitvoer naar een log, nooit conceptinhoud tonen) en de menselijke `synto review`-gate.
 
-De oude `process_item.py`→`literature/`-tak is verwijderd: bronnen lopen uitsluitend via `build-zotero-bundle.py` → `raw/` → olw.
+De oude `process_item.py`→`literature/`-tak is verwijderd: bronnen lopen uitsluitend via `build-zotero-bundle.py` → `raw/` → synto.
 
 Correcte aanpak voor compacte samenvattingen (fase 2, 📖-items): gebruik `bin/summarize_item.py`. Zelfde privacy-patroon: de samenvatting wordt naar een lokaal bestand geschreven; alleen het pad wordt teruggegeven:
 
