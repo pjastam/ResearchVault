@@ -28,6 +28,7 @@ wiki/.drafts/*
 .cache/
 .olw/
 .synto/
+.zoeklaag/
 synto.toml
 authoring
 

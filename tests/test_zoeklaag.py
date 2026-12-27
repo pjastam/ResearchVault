@@ -1,0 +1,195 @@
+"""Toetsen voor zoeklaag.py: het slot op de intake-index, en geen titel of tekst op het scherm.
+
+Alles op verzonnen bestanden met een nagebootst model; geen Ollama, geen echte Zotero. De toetsen met
+een echte Chroma-index draaien alleen onder de Python van zotero-mcp en worden elders overgeslagen."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+BIN = Path(__file__).resolve().parent.parent / "bin"
+sys.path.insert(0, str(BIN))
+import zoeklaag  # noqa: E402
+
+MET_ZOTERO_MCP = importlib.util.find_spec("zotero_mcp") is not None
+WOORDEN = ("appel", "peer", "fiets")
+
+
+def vector(tekst: str) -> list[float]:
+    """Nagebootst model: telt drie woorden en maakt de lengte 1, zoals Ollama."""
+    v = [tekst.lower().count(w) + 0.01 for w in WOORDEN]
+    n = sum(x * x for x in v) ** 0.5
+    return [x / n for x in v]
+
+
+class Basis(unittest.TestCase):
+    def setUp(self):
+        tijdelijk = tempfile.TemporaryDirectory()
+        self.addCleanup(tijdelijk.cleanup)
+        self.vault = Path(tijdelijk.name) / "vault"
+        (self.vault / "wiki" / "sources").mkdir(parents=True)
+        (self.vault / "raw" / "notes").mkdir(parents=True)
+        for doel, naam, waarde in ((zoeklaag, "MAP", self.vault / ".zoeklaag"), (zoeklaag.paden, "VAULT", self.vault)):
+            p = mock.patch.object(doel, naam, waarde)
+            p.start()
+            self.addCleanup(p.stop)
+
+
+class Slot(Basis):
+    def test_nieuw_bestand_wijst_naar_eigen_map_model_en_deze_machine(self):
+        s = json.loads(zoeklaag.instellingen().read_text())["semantic_search"]
+        self.assertEqual(s["persist_directory"], str(self.vault / ".zoeklaag" / "chroma_db"))
+        self.assertEqual(s["embedding_config"], {"model_name": "bge-m3", "base_url": "http://localhost:11434"})
+
+    def test_stand_van_zotero_mcp_in_het_bestand_mag(self):
+        pad = zoeklaag.instellingen()
+        d = json.loads(pad.read_text())
+        d["semantic_search"]["last_sync_versions"] = {"0": 5}
+        pad.write_text(json.dumps(d))
+        self.assertEqual(zoeklaag.instellingen(), pad)
+
+    def test_afwijking_of_onleesbaar_bestand_weigert(self):
+        pad = zoeklaag.instellingen()
+        goed = json.loads(pad.read_text())["semantic_search"]
+        zonder_map = {k: v for k, v in goed.items() if k != "persist_directory"}
+        for slecht in ("geen json", "[]", "{}", json.dumps({"semantic_search": zonder_map}),
+                       json.dumps({"semantic_search": {**goed, "embedding_config": {"model_name": "ander"}}}),
+                       json.dumps({"semantic_search": {**goed, "collection_keys": ["X"]}})):
+            with self.subTest(slecht[:30]):
+                pad.write_text(slecht)
+                with self.assertRaises(zoeklaag.Weigering):
+                    zoeklaag.instellingen()
+
+
+class Paginas(Basis):
+    def test_alleen_goedgekeurde_paginas_en_gepromote_notities(self):
+        w = self.vault / "wiki"
+        (w / "Goed.md").write_text("---\ntitle: 'Goede titel'\nstatus: published\n---\ntekst")
+        (w / "Concept.md").write_text("---\nstatus: draft\n---\ntekst")
+        (w / "index.md").write_text("---\nstatus: published\n---\ntekst")
+        (w / "sources" / "Bron.md").write_text("---\nstatus: published\n---\ntekst")
+        (self.vault / "raw" / "Bundel.md").write_text("bundel")
+        (self.vault / "raw" / "notes" / "Notitie.md").write_text("zonder kop")
+        p = zoeklaag.paginas(self.vault)
+        self.assertEqual([t for _, t, _ in p["wiki"]], ["Goede titel"])
+        self.assertEqual([t for _, t, _ in p["notitie"]], ["Notitie"])
+
+
+class BestePerBron(unittest.TestCase):
+    def test_een_treffer_per_bron_met_cosinus(self):
+        r = zoeklaag.beste_per_bron(["A#3", "A#1", "B#0"], [0.2, 0.4, 1.0], [{"title": "x"}] * 3, ["t"] * 3, 10)
+        self.assertEqual([(t["sleutel"], t["stuk"]) for t in r], [("A", 3), ("B", 0)])
+        self.assertAlmostEqual(r[0]["score"], 0.9)
+
+
+class Scherm(Basis):
+    def test_uitvoer_en_foutmelding_van_een_bibliotheek_blijven_van_het_scherm(self):
+        code = ("import os, sys; from pathlib import Path; import zoeklaag\n"
+                "zoeklaag.MAP = Path(sys.argv[1])\n"
+                "def stuk(toon, limiet):\n"
+                "    toon('aantal 1'); print('GEHEIM'); os.system('echo GEHEIM; echo GEHEIM >&2')\n"
+                "    raise ValueError('GEHEIM')\n"
+                "zoeklaag.bijwerken = stuk\nsys.exit(zoeklaag.main(['bijwerken']))")
+        r = subprocess.run([sys.executable, "-c", code, str(self.vault / ".zoeklaag")], capture_output=True,
+                           text=True, env={**os.environ, "PYTHONPATH": str(BIN)})
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("GEHEIM", r.stdout + r.stderr)
+        self.assertIn("aantal 1", r.stdout)
+        self.assertIn("ValueError", r.stdout)
+        self.assertIn("GEHEIM", (self.vault / ".zoeklaag" / "logboek.txt").read_text())
+
+    def test_leesbare_uitslag_maakt_tekens_onschadelijk(self):
+        zoeklaag.MAP.mkdir()
+        zoeklaag.schrijf_uitslag("<b>vraag", {"wiki": [{"sleutel": "p1", "score": 0.5, "stuk": 0, "link": "file:///x",
+                                                       "titel": "<script>", "tekst": "a<b"}]})
+        h = (zoeklaag.MAP / "uitslag.html").read_text()
+        self.assertNotIn("<script>", h)
+        self.assertIn("a&lt;b", h)
+
+
+@unittest.skipUnless(MET_ZOTERO_MCP, "alleen onder de Python van zotero-mcp")
+class EchteIndex(Basis):
+    """Echte Chroma en de echte klasse van zotero-mcp; alleen het model is nagebootst."""
+
+    def setUp(self):
+        super().setUp()
+        from zotero_mcp.embeddings.providers.ollama import OllamaEmbeddingFunction
+        p = mock.patch.object(OllamaEmbeddingFunction, "_embed_batch",
+                              lambda _zelf, teksten, is_query=False: [vector(t) for t in teksten])
+        p.start()
+        self.addCleanup(p.stop)
+        zoeklaag.instellingen()
+
+        self.bestanden = self.vault / "opslag"
+        self.bestanden.mkdir()
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(
+            "CREATE TABLE items(itemID, key); CREATE TABLE deletedItems(itemID);"
+            "CREATE TABLE itemAttachments(itemID, parentItemID, path, contentType);")
+        self.addCleanup(self.db.close)
+        self.lezer = SimpleNamespace(_get_connection=lambda: self.db, _read_zotero_ft_cache=lambda s: "",
+                                     _resolve_attachment_path=lambda s, p: self.bestanden / p)
+
+    def bijlage(self, nr, sleutel, naam, tekst, ouder=None):
+        self.db.execute("INSERT INTO items VALUES(?, ?)", (nr, sleutel))
+        self.db.execute("INSERT INTO itemAttachments VALUES(?, ?, ?, 'text/plain')", (nr, ouder, naam))
+        if tekst is not None:
+            (self.bestanden / naam).write_text(tekst)
+
+    def werk_bij(self):
+        from zotero_mcp.semantic_search import split_into_passages
+        return zoeklaag.werk_los_bij(self.lezer, zoeklaag.open_index(zoeklaag.LOS), split_into_passages,
+                                     lambda pad, soort: SimpleNamespace(text=pad.read_text()))
+
+    def test_losse_bijlagen_nieuw_gewijzigd_en_verdwenen(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel. " * 2000)
+        self.bijlage(2, "BBBB2222", "b.txt", "peer")
+        self.bijlage(3, "CCCC3333", "c.txt", "fiets", ouder=1)   # hoort bij een item
+        self.bijlage(4, "DDDD4444", "d.txt", None)               # bestand ontbreekt
+        t = self.werk_bij()
+        self.assertEqual((t["gevonden"], t["bijgewerkt"], t["zonder tekst"], t["fouten"]), (3, 2, 1, 0))
+        self.assertEqual(self.werk_bij()["ongewijzigd"], 2)
+
+        (self.bestanden / "a.txt").write_text("appel")           # korter: oude stukken moeten weg
+        self.db.execute("DELETE FROM itemAttachments WHERE itemID = 2")
+        t = self.werk_bij()
+        self.assertEqual((t["bijgewerkt"], t["verwijderd"]), (1, 1))
+        self.assertEqual(zoeklaag.open_index(zoeklaag.LOS).collection.get()["ids"], ["AAAA1111#0"])
+
+    def test_zoeken_toont_sleutels_en_scores_maar_geen_titel_of_tekst(self):
+        self.bijlage(1, "AAAA1111", "geheimenaam.txt", "appel geheimetekst")
+        self.bijlage(2, "BBBB2222", "geheimeander.txt", "fiets geheimetekst")
+        self.werk_bij()
+        zoeklaag.open_index().upsert_documents(["peer geheimetekst"], [{"title": "geheimetitel"}], ["EEEE5555#0"])
+        (self.vault / "wiki" / "Geheimpagina.md").write_text("---\nstatus: published\n---\nappel geheimetekst")
+        vraag = self.vault / "vraag.txt"
+        vraag.write_text("appel geheimevraag\n")
+        r = io.StringIO()
+
+        @contextlib.contextmanager
+        def scherm():
+            yield lambda *a: print(*a, file=r)
+        with mock.patch.object(zoeklaag, "alles_naar_logboek", scherm):
+            self.assertEqual(zoeklaag.main(["zoek", "--vraag", str(vraag)]), 0)
+        self.assertNotIn("geheim", r.getvalue().lower())
+        regels = [x.split("\t") for x in r.getvalue().splitlines() if "\t" in x][1:]
+        los = [x for x in regels if x[0] == "los"]
+        self.assertEqual([x[1] for x in los], ["AAAA1111", "BBBB2222"])
+        self.assertGreater(float(los[0][2]), 0.99)
+        self.assertEqual({x[0] for x in regels}, {"bibliotheek", "los", "wiki"})
+        self.assertIn("geheimetitel", (zoeklaag.MAP / "uitslag.html").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

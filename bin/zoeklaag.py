@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""
+zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig lokaal
+================================================================================
+    zoeklaag.py bijwerken [--limiet N]      index bouwen of bijwerken
+    zoeklaag.py zoek [--vraag BESTAND]      vraag uit een bestand, anders van de invoer
+
+Vier lagen, elk met een eigen lijst:
+    bibliotheek   Zotero-items, volledige tekst in stukken (index van zotero-mcp)
+    los           bijlagen zonder bovenliggend item; zotero-mcp slaat die over
+    wiki          goedgekeurde pagina's bovenin vault/wiki/, bij elke vraag vers gelezen
+    notitie       gepromote notities in vault/raw/notes/, idem
+
+Privacy: het scherm toont alleen aantallen, sleutels, scores en stuknummers. Titels en tekst staan
+in vault/.zoeklaag/: de index, het logboek en uitslag.html (de leesbare uitslag voor de gebruiker).
+
+De index staat los van die van de intake-scoring (~/.config/zotero-mcp). zotero-mcp valt op die index
+terug als zijn instellingen ontbreken, en wist hem bij een ander model; daarom maakt en controleert dit
+script de instellingen zelf voordat het zotero-mcp iets laat openen.
+
+Draait op de Python van zotero-mcp (paden.PYTHON) en vraagt Ollama met het model hieronder.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import html
+import json
+import os
+import sys
+from pathlib import Path
+
+import paden
+
+MAP          = paden.VAULT / ".zoeklaag"
+MODEL        = "bge-m3"
+STUK         = 1500        # tekens per stuk; ook de maat van zotero-mcp
+OVERLAP      = 200
+GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
+LOS          = "losse_bijlagen"
+PER_AANROEP  = 64
+OVERGESLAGEN = {"index.md", "log.md"}   # boekhouding van de wiki-motor
+
+
+class Weigering(Exception):
+    """Reden om te stoppen; de tekst is veilig om te tonen."""
+
+
+# ── Instellingen: het slot op de index van de intake ─────────────────────────
+
+def gewenst() -> dict:
+    return {
+        "persist_directory": str(MAP / "chroma_db"),
+        "embedding_model": "ollama",
+        # Adres vast: anders kan OLLAMA_BASE_URL de tekst naar een andere machine sturen.
+        "embedding_config": {"model_name": MODEL, "base_url": "http://localhost:11434"},
+        "chunking": {"enabled": True, "chunk_size": STUK, "overlap": OVERLAP, "max_chunks_per_item": GEEN_GRENS},
+        "extraction": {"pdf_max_pages": GEEN_GRENS},
+    }
+
+
+def instellingen() -> Path:
+    """Pad van het instellingenbestand; maakt het aan, en weigert als een bestaand bestand afwijkt."""
+    pad = MAP / "config.json"
+    MAP.mkdir(mode=0o700, exist_ok=True)
+    if not pad.exists():
+        pad.write_text(json.dumps({"semantic_search": {**gewenst(), "update_config": {"auto_update": False}}}, indent=1),
+                       encoding="utf-8")
+    try:
+        nu = json.loads(pad.read_text(encoding="utf-8"))["semantic_search"]
+        anders = [k for k, v in gewenst().items() if nu.get(k) != v]
+        # Deze horen er niet in: een andere verzameling, of een deel van de bibliotheek.
+        anders += [k for k in ("collection_name", "collection_keys") if k in nu]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Weigering("instellingenbestand onleesbaar; niets geopend") from None
+    if anders:
+        raise Weigering(f"instellingen wijken af ({', '.join(anders)}); niets geopend")
+    return pad
+
+
+def open_index(verzameling: str = "zotero_library"):
+    from zotero_mcp.chroma_client import ChromaClient
+    g = gewenst()
+    return ChromaClient(collection_name=verzameling, persist_directory=g["persist_directory"],
+                        embedding_model=g["embedding_model"], embedding_config=dict(g["embedding_config"]))
+
+
+@contextlib.contextmanager
+def alles_naar_logboek():
+    """Leidt ook uitvoer van bibliotheken om (titels, bestandsnamen); geeft het echte scherm terug."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    oud = os.dup(1), os.dup(2)
+    log = os.open(MAP / "logboek.txt", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    scherm = os.fdopen(os.dup(oud[0]), "w", encoding="utf-8")
+    try:
+        os.dup2(log, 1)
+        os.dup2(log, 2)
+        yield lambda *a: print(*a, file=scherm, flush=True)
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(oud[0], 1)
+        os.dup2(oud[1], 2)
+        for fd in (*oud, log):
+            os.close(fd)
+        scherm.close()
+
+
+# ── Bijwerken ────────────────────────────────────────────────────────────────
+
+LOSSE_BIJLAGEN = """
+SELECT i.key AS sleutel, ia.path AS pad, ia.contentType AS soort
+FROM itemAttachments ia
+JOIN items i ON i.itemID = ia.itemID
+WHERE ia.parentItemID IS NULL AND ia.path IS NOT NULL
+  AND ia.itemID NOT IN (SELECT itemID FROM deletedItems)
+ORDER BY i.itemID
+"""
+
+
+def werk_los_bij(lezer, index, splits, lees, limiet=None) -> dict:
+    """Losse bijlagen gelijktrekken met Zotero: nieuw en gewijzigd erin, verdwenen eruit."""
+    telling = {"gevonden": 0, "bijgewerkt": 0, "ongewijzigd": 0, "zonder tekst": 0, "verwijderd": 0, "fouten": 0}
+    rijen = lezer._get_connection().execute(LOSSE_BIJLAGEN).fetchall()
+    telling["gevonden"] = len(rijen)
+    bekend = {m["parent_item_key"]: m["vingerafdruk"]
+              for m in index.collection.get(where={"chunk_index": 0}, include=["metadatas"])["metadatas"]}
+    weg = set(bekend) - {r["sleutel"] for r in rijen}
+    if bekend and len(weg) > max(50, len(bekend) // 2):
+        raise Weigering(f"{len(weg)} van {len(bekend)} losse bijlagen lijken verdwenen; niets verwijderd")
+    for sleutel in weg:
+        index.collection.delete(where={"parent_item_key": sleutel})
+    telling["verwijderd"] = len(weg)
+
+    for rij in rijen[:limiet]:
+        sleutel = rij["sleutel"]
+        try:
+            pad = lezer._resolve_attachment_path(sleutel, rij["pad"])
+            if pad is None or not pad.is_file():
+                telling["zonder tekst"] += 1
+                continue
+            stand = pad.stat()
+            vingerafdruk = f"{stand.st_size}-{stand.st_mtime_ns}"
+            if bekend.get(sleutel) == vingerafdruk:
+                telling["ongewijzigd"] += 1
+                continue
+            doc = lees(pad, rij["soort"])
+            tekst = (doc.text if doc else "") or lezer._read_zotero_ft_cache(sleutel) or ""
+            if not tekst.strip():
+                telling["zonder tekst"] += 1
+                continue
+            stukken = [s[0] for s in splits(f"{pad.stem}\n\n{tekst}", STUK, OVERLAP, GEEN_GRENS)]
+            basis = {"parent_item_key": sleutel, "title": pad.name, "vingerafdruk": vingerafdruk}
+            # Stuk 0 draagt het bewijs dat de bijlage af is, dus dat gaat als laatste.
+            for begin in reversed(range(0, len(stukken), PER_AANROEP)):
+                deel = stukken[begin:begin + PER_AANROEP]
+                index.upsert_documents(deel, [{**basis, "chunk_index": begin + i} for i in range(len(deel))],
+                                       [f"{sleutel}#{begin + i}" for i in range(len(deel))])
+            index.prune_item_chunks(sleutel, len(stukken))
+            telling["bijgewerkt"] += 1
+        except Exception as fout:   # een slechte bijlage houdt de rest niet tegen; morgen weer
+            print(f"FOUT {sleutel}: {type(fout).__name__}: {fout}")   # logboek
+            telling["fouten"] += 1
+    return telling
+
+
+def bijwerken(toon, limiet=None) -> int:
+    config = str(instellingen())
+    from zotero_mcp.cli import setup_zotero_environment
+    from zotero_mcp.extract import extract_file
+    from zotero_mcp.local_db import LocalZoteroReader
+    from zotero_mcp.semantic_search import create_semantic_search, split_into_passages
+    from zotero_mcp.utils import is_local_mode
+
+    setup_zotero_environment()
+    if not is_local_mode():
+        raise Weigering("zotero-mcp staat niet op lokaal (ZOTERO_LOCAL); niets geopend")
+    uit = create_semantic_search(config).update_database(extract_fulltext=True, limit=limiet)
+    toon("bibliotheek: " + ", ".join(f"{naam} {uit.get(veld, 0)}" for naam, veld in (
+        ("bekeken", "total_items"), ("nieuw", "added_items"), ("bijgewerkt", "updated_items"),
+        ("overgeslagen", "skipped_items"), ("verwijderd", "deleted_items"), ("fouten", "errors"))))
+    mis = bool(uit.get("error") or uit.get("errors"))
+    if uit.get("error"):
+        toon("  MISLUKT: zie het logboek in vault/.zoeklaag/")
+    for veld in ("skipped_reason", "deletion_skipped_reason"):   # vaste codes, geen tekst uit bronnen
+        if uit.get(veld):
+            toon(f"  LET OP: {veld} = {uit[veld]}")
+            mis = True
+
+    lezer = LocalZoteroReader()
+    try:
+        los = werk_los_bij(lezer, open_index(LOS), split_into_passages, extract_file, limiet)
+    finally:
+        lezer.close()
+    toon("los: " + ", ".join(f"{k} {v}" for k, v in los.items()))
+    return 1 if mis or los["fouten"] else 0
+
+
+# ── Zoeken ───────────────────────────────────────────────────────────────────
+
+def beste_per_bron(ids, afstanden, metas, docs, aantal: int) -> list[dict]:
+    """Per bron alleen het beste stuk; de invoer staat al op volgorde van afstand."""
+    uit = {}
+    for id_, afstand, meta, doc in zip(ids, afstanden, metas, docs):
+        sleutel, _, stuk = id_.partition("#")
+        if sleutel not in uit:
+            # Ollama geeft vectoren met lengte 1 en Chroma de gekwadrateerde afstand: 1 - d/2 is dan de cosinus.
+            uit[sleutel] = {"sleutel": sleutel, "score": 1 - afstand / 2, "stuk": int(stuk or 0),
+                            "titel": (meta or {}).get("title") or sleutel, "tekst": doc or "",
+                            "link": f"zotero://select/library/items/{sleutel}"}
+    return list(uit.values())[:aantal]
+
+
+def zoek_in_index(index, vector, aantal: int) -> list[dict]:
+    totaal, vraag = index.collection.count(), aantal * 10
+    while totaal:
+        r = index.collection.query(query_embeddings=[vector], n_results=min(vraag, totaal),
+                                   include=["documents", "metadatas", "distances"])
+        gevonden = beste_per_bron(r["ids"][0], r["distances"][0], r["metadatas"][0], r["documents"][0], aantal)
+        if len(gevonden) >= aantal or vraag >= min(totaal, 5000):
+            return gevonden
+        vraag *= 4   # een paar lange documenten vullen de lijst; ruimer vragen
+    return []
+
+
+def lees_pagina(pad: Path) -> tuple[dict, str]:
+    """Frontmatter (alleen de regels zonder inspringing) en de tekst eronder."""
+    tekst = pad.read_text(encoding="utf-8", errors="replace")
+    if not tekst.startswith("---\n"):
+        return {}, tekst
+    kop, scheiding, rest = tekst[4:].partition("\n---")
+    if not scheiding:
+        return {}, tekst
+    velden = (r.partition(":") for r in kop.splitlines() if r[:1].strip() and ":" in r)
+    return {k.strip(): v.strip().strip("\"'") for k, _, v in velden}, rest
+
+
+def paginas(vault: Path) -> dict[str, list[tuple[Path, str, str]]]:
+    """De lagen die vers gelezen worden: per laag (pad, titel, tekst)."""
+    uit = {"wiki": [], "notitie": []}
+    for pad in sorted((vault / "wiki").glob("*.md")):   # niet sources/: die heeft niemand goedgekeurd
+        kop, tekst = lees_pagina(pad)
+        if pad.name not in OVERGESLAGEN and kop.get("status") == "published":
+            uit["wiki"].append((pad, kop.get("title") or pad.stem, tekst))
+    for pad in sorted((vault / "raw" / "notes").glob("*.md")):
+        kop, tekst = lees_pagina(pad)
+        uit["notitie"].append((pad, kop.get("title") or pad.stem, tekst))
+    return uit
+
+
+def zoek_in_paginas(bladen, vector, embed, splits, aantal: int) -> list[dict]:
+    rijen = [(pad, titel, nr, s[0]) for pad, titel, tekst in bladen
+             for nr, s in enumerate(splits(f"{titel}\n\n{tekst}", STUK, OVERLAP, GEEN_GRENS))]
+    if not rijen:
+        return []
+    beste = {}
+    for (pad, titel, nr, stuk), v in zip(rijen, embed([r[3] for r in rijen])):
+        score = sum(float(a) * float(b) for a, b in zip(vector, v))
+        if pad not in beste or score > beste[pad]["score"]:
+            # Een bestandsnaam is een titel, dus het scherm krijgt een code.
+            beste[pad] = {"sleutel": "p" + hashlib.sha256(pad.name.encode()).hexdigest()[:8], "score": score,
+                          "stuk": nr, "titel": titel, "tekst": stuk, "link": pad.as_uri()}
+    return sorted(beste.values(), key=lambda t: -t["score"])[:aantal]
+
+
+def schrijf_uitslag(vraag: str, lagen: dict[str, list[dict]]) -> None:
+    e = html.escape
+    delen = [f"<!doctype html><meta charset='utf-8'><title>Zoeklaag</title>"
+             f"<style>body{{font:16px/1.5 system-ui;max-width:50rem;margin:2rem auto;padding:0 1rem}}"
+             f"p.stuk{{white-space:pre-wrap;color:#555}}</style><h1>{e(vraag)}</h1>"]
+    for laag, treffers in lagen.items():
+        delen.append(f"<h2>{e(laag)}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
+        for n, t in enumerate(treffers, 1):
+            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3>"
+                         f"<p>{e(t['sleutel'])}, score {t['score']:.3f}, stuk {t['stuk']}</p>"
+                         f"<p class='stuk'>{e(t['tekst'])}</p>")
+    pad = MAP / "uitslag.html"
+    pad.touch(mode=0o600)
+    pad.write_text("\n".join(delen), encoding="utf-8")
+
+
+def zoek(toon, vraag: str, aantal: int) -> int:
+    instellingen()
+    if not (MAP / "chroma_db").is_dir():
+        raise Weigering("er is nog geen index; start eerst 'bijwerken'")
+    from zotero_mcp.semantic_search import split_into_passages
+    bibliotheek = open_index()
+    embed = bibliotheek.embedding_function
+    vector = [float(x) for x in embed.embed_query_text(vraag)]
+    lagen = {"bibliotheek": zoek_in_index(bibliotheek, vector, aantal),
+             "los": zoek_in_index(open_index(LOS), vector, aantal)}
+    for laag, bladen in paginas(paden.VAULT).items():
+        lagen[laag] = zoek_in_paginas(bladen, vector, embed, split_into_passages, aantal)
+    schrijf_uitslag(vraag, lagen)
+    toon("laag\tsleutel\tscore\tstuk")
+    for laag, treffers in lagen.items():
+        for t in treffers:
+            toon(f"{laag}\t{t['sleutel']}\t{t['score']:.3f}\t{t['stuk']}")
+    toon("leesbare uitslag: vault/.zoeklaag/uitslag.html")
+    return 0
+
+
+# ── Start ────────────────────────────────────────────────────────────────────
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Lokaal zoeken over de Zotero-bibliotheek en de wiki.")
+    sub = p.add_subparsers(dest="opdracht", required=True)
+    b = sub.add_parser("bijwerken", help="index bouwen of bijwerken")
+    b.add_argument("--limiet", type=int, help="alleen de eerste N items en N losse bijlagen (proef)")
+    z = sub.add_parser("zoek", help="een vraag stellen")
+    z.add_argument("--vraag", type=Path, help="bestand met de vraag; zonder dit van de invoer")
+    z.add_argument("--aantal", type=int, default=10, help="treffers per laag (standaard 10)")
+    a = p.parse_args(argv)
+    try:
+        if a.opdracht == "zoek":
+            if a.vraag is None and sys.stdin.isatty():
+                print("Je vraag, dan Enter: ", end="", flush=True)
+            vraag = (a.vraag.read_text(encoding="utf-8") if a.vraag else sys.stdin.readline()).strip()
+            if not vraag:
+                raise Weigering("geen vraag gekregen")
+        MAP.mkdir(mode=0o700, exist_ok=True)
+        with open(MAP / "slot", "w") as slot:
+            try:
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Weigering("de zoeklaag is al bezig") from None
+            with alles_naar_logboek() as toon:
+                try:
+                    return zoek(toon, vraag, max(1, a.aantal)) if a.opdracht == "zoek" else bijwerken(toon, a.limiet)
+                except Weigering:
+                    raise
+                except Exception:
+                    import traceback
+                    traceback.print_exc()   # naar het logboek
+                    raise
+    except Weigering as reden:
+        print(f"gestopt: {reden}")
+    except Exception as fout:   # de tekst van een fout kan een titel of pad bevatten
+        print(f"MISLUKT: {type(fout).__name__}; zie het logboek in vault/.zoeklaag/")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
