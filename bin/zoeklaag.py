@@ -28,6 +28,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -120,7 +121,14 @@ ORDER BY i.itemID
 """
 
 
-def werk_los_bij(lezer, index, splits, lees, limiet=None) -> dict:
+def lees_bijlage(pad: Path, soort: str | None) -> str:
+    from zotero_mcp.extract import categorize_attachment, extract_file
+    # extract_file leest elk onbekend bestand als platte tekst, ook een plaatje of Word-bestand.
+    doc = extract_file(pad, soort) if categorize_attachment(pad, soort) else None
+    return doc.text if doc else ""
+
+
+def werk_los_bij(lezer, index, splits, limiet=None) -> dict:
     """Losse bijlagen gelijktrekken met Zotero: nieuw en gewijzigd erin, verdwenen eruit."""
     telling = {"gevonden": 0, "bijgewerkt": 0, "ongewijzigd": 0, "zonder tekst": 0, "verwijderd": 0, "fouten": 0}
     rijen = lezer._get_connection().execute(LOSSE_BIJLAGEN).fetchall()
@@ -146,8 +154,7 @@ def werk_los_bij(lezer, index, splits, lees, limiet=None) -> dict:
             if bekend.get(sleutel) == vingerafdruk:
                 telling["ongewijzigd"] += 1
                 continue
-            doc = lees(pad, rij["soort"])
-            tekst = (doc.text if doc else "") or lezer._read_zotero_ft_cache(sleutel) or ""
+            tekst = lees_bijlage(pad, rij["soort"]) or lezer._read_zotero_ft_cache(sleutel) or ""
             if not tekst.strip():
                 telling["zonder tekst"] += 1
                 continue
@@ -169,7 +176,6 @@ def werk_los_bij(lezer, index, splits, lees, limiet=None) -> dict:
 def bijwerken(toon, limiet=None) -> int:
     config = str(instellingen())
     from zotero_mcp.cli import setup_zotero_environment
-    from zotero_mcp.extract import extract_file
     from zotero_mcp.local_db import LocalZoteroReader
     from zotero_mcp.semantic_search import create_semantic_search, split_into_passages
     from zotero_mcp.utils import is_local_mode
@@ -191,7 +197,7 @@ def bijwerken(toon, limiet=None) -> int:
 
     lezer = LocalZoteroReader()
     try:
-        los = werk_los_bij(lezer, open_index(LOS), split_into_passages, extract_file, limiet)
+        los = werk_los_bij(lezer, open_index(LOS), split_into_passages, limiet)
     finally:
         lezer.close()
     toon("los: " + ", ".join(f"{k} {v}" for k, v in los.items()))
@@ -202,10 +208,11 @@ def bijwerken(toon, limiet=None) -> int:
 
 def beste_per_bron(ids, afstanden, metas, docs, aantal: int) -> list[dict]:
     """Per bron alleen het beste stuk; de invoer staat al op volgorde van afstand."""
-    uit = {}
+    uit, gezien = {}, set()
     for id_, afstand, meta, doc in zip(ids, afstanden, metas, docs):
         sleutel, _, stuk = id_.partition("#")
-        if sleutel not in uit:
+        if sleutel not in uit and doc not in gezien:   # hetzelfde bestand kan twee keer in Zotero staan
+            gezien.add(doc)
             # Ollama geeft vectoren met lengte 1 en Chroma de gekwadrateerde afstand: 1 - d/2 is dan de cosinus.
             uit[sleutel] = {"sleutel": sleutel, "score": 1 - afstand / 2, "stuk": int(stuk or 0),
                             "titel": (meta or {}).get("title") or sleutel, "tekst": doc or "",
@@ -265,17 +272,43 @@ def zoek_in_paginas(bladen, vector, embed, splits, aantal: int) -> list[dict]:
     return sorted(beste.values(), key=lambda t: -t["score"])[:aantal]
 
 
+def leesbaar(tekst: str) -> str:
+    """Opmaakresten van pdf en Markdown weg; alleen voor de weergave, de index houdt de tekst zoals hij is."""
+    tekst = re.sub(r"(\w)- (?!en\b|of\b|and\b|or\b)([a-zà-ÿ])", r"\1\2", tekst)   # "adjust- ment", niet "in- en uitstroom"
+    tekst = re.sub(r"!?\[([^\]\n]*)\]\([^)\s]*\)", r"\1", tekst)              # link: alleen de woorden
+    tekst = re.sub(r"</?\w+>|\*+|^#+ |:?-{3,}:?|^[ \t]*[-•] ", " ", tekst, flags=re.M)
+    alineas = (re.sub(r"\s*([|·]\s*)+", " · ", " ".join(a.split())).strip(" ·") for a in re.split(r"\n\s*\n", tekst))
+    return "\n\n".join(a for a in alineas if a)
+
+
+def kern(tekst: str, vraag: str) -> str:
+    """De drie opeenvolgende zinnen met de meeste woorden uit de vraag, hooguit 450 tekens."""
+    zinnen = re.split(r"(?<=[.!?])\s+|\n\n| · ", tekst)
+    if len(zinnen) > 3 and zinnen[0][:1].islower():   # een stuk begint vaak midden in een woord
+        zinnen = zinnen[1:]
+    woorden = {w for w in re.findall(r"\w+", vraag.lower()) if len(w) > 4}
+    groepen = [" ".join(zinnen[i:i + 3]) for i in range(max(1, len(zinnen) - 2))]
+    beste = max(groepen, key=lambda g: sum(w in g.lower() for w in woorden))
+    return beste if len(beste) <= 450 else beste[:450].rsplit(" ", 1)[0] + " …"
+
+
+STIJL = """:root{color-scheme:light dark}body{font:17px/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.5rem}h2{margin-top:2.5rem;border-bottom:1px solid #8886}h3{font-size:1.05rem;margin:1.6rem 0 .2rem}
+p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointer}.stuk{white-space:pre-wrap}"""
+KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
+
+
 def schrijf_uitslag(vraag: str, lagen: dict[str, list[dict]]) -> None:
     e = html.escape
-    delen = [f"<!doctype html><meta charset='utf-8'><title>Zoeklaag</title>"
-             f"<style>body{{font:16px/1.5 system-ui;max-width:50rem;margin:2rem auto;padding:0 1rem}}"
-             f"p.stuk{{white-space:pre-wrap;color:#555}}</style><h1>{e(vraag)}</h1>"]
+    delen = [f"<!doctype html><html lang='nl'><meta charset='utf-8'><title>Zoeklaag</title><style>{STIJL}</style>"
+             f"<h1>{e(vraag)}</h1>"]
     for laag, treffers in lagen.items():
-        delen.append(f"<h2>{e(laag)}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
+        delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
         for n, t in enumerate(treffers, 1):
-            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3>"
-                         f"<p>{e(t['sleutel'])}, score {t['score']:.3f}, stuk {t['stuk']}</p>"
-                         f"<p class='stuk'>{e(t['tekst'])}</p>")
+            tekst = leesbaar(t["tekst"])
+            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(kern(tekst, vraag))}</p>"
+                         f"<details><summary>hele stuk · {e(t['sleutel'])} · score {t['score']:.2f}</summary>"
+                         f"<p class='stuk'>{e(tekst)}</p></details>")
     pad = MAP / "uitslag.html"
     pad.touch(mode=0o600)
     pad.write_text("\n".join(delen), encoding="utf-8")

@@ -87,8 +87,10 @@ class Paginas(Basis):
 
 class BestePerBron(unittest.TestCase):
     def test_een_treffer_per_bron_met_cosinus(self):
-        r = zoeklaag.beste_per_bron(["A#3", "A#1", "B#0"], [0.2, 0.4, 1.0], [{"title": "x"}] * 3, ["t"] * 3, 10)
+        r = zoeklaag.beste_per_bron(["A#3", "A#1", "B#0"], [0.2, 0.4, 1.0], [{"title": "x"}] * 3, ["t", "u", "v"], 10)
         self.assertEqual([(t["sleutel"], t["stuk"]) for t in r], [("A", 3), ("B", 0)])
+        dubbel = zoeklaag.beste_per_bron(["A#0", "B#0"], [0.2, 0.2], [{}, {}], ["zelfde", "zelfde"], 10)
+        self.assertEqual([t["sleutel"] for t in dubbel], ["A"])
         self.assertAlmostEqual(r[0]["score"], 0.9)
 
 
@@ -117,6 +119,18 @@ class Scherm(Basis):
         self.assertIn("a&lt;b", h)
 
 
+class Leesbaar(unittest.TestCase):
+    def test_opmaakresten_verdwijnen_en_woorden_blijven(self):
+        r = zoeklaag.leesbaar("# Kop\n\n|a|b|\n|---|---|\n||x|\n\n- risk adjust- ment, in- en uitstroom")
+        self.assertEqual(r, "Kop\n\na · b · x\n\nrisk adjustment, in- en uitstroom")
+
+    def test_kern_kiest_de_zinnen_bij_de_vraag(self):
+        tekst = "Een. Twee. Drie. Vier. Doelmatigheid stijgt. Zes. Zeven."
+        self.assertIn("Doelmatigheid stijgt.", zoeklaag.kern(tekst, "wat doet doelmatigheid?"))
+        self.assertLessEqual(len(zoeklaag.kern("woord " * 500, "x")), 452)
+        self.assertEqual(zoeklaag.kern("", "x"), "")
+
+
 @unittest.skipUnless(MET_ZOTERO_MCP, "alleen onder de Python van zotero-mcp")
 class EchteIndex(Basis):
     """Echte Chroma en de echte klasse van zotero-mcp; alleen het model is nagebootst."""
@@ -141,16 +155,15 @@ class EchteIndex(Basis):
         self.lezer = SimpleNamespace(_get_connection=lambda: self.db, _read_zotero_ft_cache=lambda s: "",
                                      _resolve_attachment_path=lambda s, p: self.bestanden / p)
 
-    def bijlage(self, nr, sleutel, naam, tekst, ouder=None):
+    def bijlage(self, nr, sleutel, naam, tekst, ouder=None, soort="text/plain"):
         self.db.execute("INSERT INTO items VALUES(?, ?)", (nr, sleutel))
-        self.db.execute("INSERT INTO itemAttachments VALUES(?, ?, ?, 'text/plain')", (nr, ouder, naam))
+        self.db.execute("INSERT INTO itemAttachments VALUES(?, ?, ?, ?)", (nr, ouder, naam, soort))
         if tekst is not None:
             (self.bestanden / naam).write_text(tekst)
 
     def werk_bij(self):
         from zotero_mcp.semantic_search import split_into_passages
-        return zoeklaag.werk_los_bij(self.lezer, zoeklaag.open_index(zoeklaag.LOS), split_into_passages,
-                                     lambda pad, soort: SimpleNamespace(text=pad.read_text()))
+        return zoeklaag.werk_los_bij(self.lezer, zoeklaag.open_index(zoeklaag.LOS), split_into_passages)
 
     def test_losse_bijlagen_nieuw_gewijzigd_en_verdwenen(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel. " * 2000)
@@ -166,6 +179,13 @@ class EchteIndex(Basis):
         t = self.werk_bij()
         self.assertEqual((t["bijgewerkt"], t["verwijderd"]), (1, 1))
         self.assertEqual(zoeklaag.open_index(zoeklaag.LOS).collection.get()["ids"], ["AAAA1111#0"])
+
+    def test_plaatje_en_word_bestand_worden_niet_als_tekst_gelezen(self):
+        self.bijlage(1, "AAAA1111", "a.png", "ruis", soort="image/png")
+        self.bijlage(2, "BBBB2222", "b.docx", "ruis",
+                     soort="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        t = self.werk_bij()
+        self.assertEqual((t["bijgewerkt"], t["zonder tekst"], t["fouten"]), (0, 2, 0))
 
     def test_zoeken_toont_sleutels_en_scores_maar_geen_titel_of_tekst(self):
         self.bijlage(1, "AAAA1111", "geheimenaam.txt", "appel geheimetekst")
