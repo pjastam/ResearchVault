@@ -345,6 +345,29 @@ A Go then builds the bundle, removes the item from `_inbox` and stops at `raw/`.
 `ingest` line out altogether: an `ingest` line that is present but empty means "a manual step
 is still waiting", and the item then stays in `_inbox`.
 
+### Search across the whole library
+
+`bin/zoeklaag.py`<!--verify: path=bin/zoeklaag.py--> answers a question from the full text of your Zotero library, attachments
+without a parent item, approved wiki pages and promoted notes. It needs `ollama pull bge-m3` and
+keeps its own index in `vault/.zoeklaag/`, apart from the one used for scoring.
+
+```bash
+/usr/bin/caffeinate -i "$PY" bin/zoeklaag.py bijwerken   # build or update; Zotero must be open
+"$PY" bin/zoeklaag.py zoek                               # type a question
+open vault/.zoeklaag/uitslag.html                        # the readable result
+```
+
+- The screen shows counts, item keys and scores only. Titles and text stay in
+  `vault/.zoeklaag/`; each question overwrites the result page.
+- The first build takes hours (about 100 seconds per 1,000 passages on an M4). An interrupted
+  build continues where it stopped.
+- Searching is refused while an update is running.
+- A changed title or abstract is picked up only by a full rebuild: delete `vault/.zoeklaag/` and
+  run `bijwerken` again.
+- Scans without a text layer and most loose Word files are not searchable.
+- `gestopt: instellingen wijken af` means that `config.json` in that folder was changed. The script
+  refuses, because zotero-mcp could otherwise open and wipe the index used for scoring.
+
 ### Claude Code
 
 Claude Code can drive the same chain in a terminal session through the skill in
@@ -471,6 +494,7 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 | `bin/selectie-gemist.py`, `bin/zotero-toevoegen.py` | Weekly list of missed items; adds chosen items to `_inbox` |
 | `bin/enrich-inbox.py` | Adds metadata and open-access PDFs to new inbox items |
 | `bin/build-zotero-bundle.py` | Writes the bundle for one Zotero item |
+| `bin/zoeklaag.py`<!--verify: path=bin/zoeklaag.py--> | Builds and searches the index of the whole library |
 | `bin/paden.py`<!--verify: path=bin/paden.py--> | The one place where paths and settings are defined |
 | `feedreader-list.example.txt` | Example feed list |
 | `.claude/feedreader-list.txt` | Your feed list (not in git) |
@@ -479,6 +503,7 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 | `.claude/selecties/`, `.claude/selectie_keuzes.jsonl` | Selection lists, and what you chose (not in git) |
 | `.claude/transcript_cache/` | Cache of transcripts and show notes (not in git) |
 | `vault/raw/` | The bundles: the output of the chain (not in git) |
+| `vault/.zoeklaag/` | Index of the whole library, its log and the last result page (not in git; can be rebuilt) |
 | `vault/wiki-backend.toml` | Which wiki backend receives the bundles |
 | `~/.local/share/feedreader-serve/` | The three Atom feeds as served |
 | `tests/` | Unit tests, and `eindtoets.sh`: the check that a fresh clone stands on its own |
