@@ -67,6 +67,9 @@ OVERLAP      = 200
 GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
 LOS          = "losse_bijlagen"
 OP_BETEKENIS = 10          # treffers per laag waarvan het model de getoonde zinnen kiest; kost rekentijd
+# shortcut: rust op tien vragen (28 dec 2026): zonder antwoord 0,51 en 0,65, afkorting met antwoord 0,52. Alleen een
+# waarschuwing, geen filter; bijstellen als hij in het gebruik te vaak of te weinig verschijnt.
+ZWAK         = 0.55
 MAX_VIA_LIJST = 5          # bronnen in het blokje "via een literatuurlijst"
 PER_AANROEP  = 64
 OVERGESLAGEN = {"index.md", "log.md"}   # boekhouding van de wiki-motor
@@ -412,7 +415,10 @@ KOPPEN = {"bibliotheek": "Bibliotheek", "bibliotheek-lijst": "Bibliotheek: via e
 def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
     e = html.escape
     delen = [f"<!doctype html><html lang='nl'><meta charset='utf-8'><title>Zoeklaag</title><style>{STIJL}</style>"
-             f"<h1>{e(vragen[0])}</h1>", *(f"<p>{e(v)}</p>" for v in vragen[1:])]
+             f"<h1>{e(vragen[0])}</h1>", *(f"<p>{e(v)}</p>" for v in vragen[1:]),
+             "<p><small>Dit zijn de best passende stukken. Ze bevatten niet per se het antwoord.</small></p>"]
+    if max((t["score"] for t in lagen.get("bibliotheek", [])), default=0) < ZWAK:
+        delen.append("<p><strong>Zwakke treffers: mogelijk staat hierover niets in je bibliotheek.</strong></p>")
     for laag, treffers in lagen.items():
         delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
         for n, t in enumerate(treffers, 1):

@@ -365,6 +365,9 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
 - Sources that were found through a reference list appear in a separate block of at most five
   (`bibliotheek-lijst`, `los-lijst`). The recognition is a rule of thumb: look there if you
   miss a source.
+- The search always returns the closest passages, also when your library has no answer. The page
+  warns when the best library score is below 0.55 (`ZWAK`). A question within your field but
+  without an answer can still score higher.
 - The screen shows counts, item keys and scores only. Titles and text stay in
   `vault/.zoeklaag/`; each question overwrites the result page.
 - The first build takes hours (about 100 seconds per 1,000 passages on an M4). An interrupted

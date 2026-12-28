@@ -166,6 +166,16 @@ class Scherm(Basis):
         self.assertIn("a&lt;b", h)
 
 
+    def test_waarschuwing_alleen_bij_zwakke_treffers(self):
+        zoeklaag.MAP.mkdir()
+        for score, zwak in ((0.52, True), (0.55, False), (None, True)):
+            t = {"sleutel": "A", "score": score, "stuk": 0, "link": "x", "titel": "t", "tekst": "a"}
+            zoeklaag.schrijf_uitslag(["vraag"], {"bibliotheek": [t] if score else []})
+            h = (zoeklaag.MAP / "uitslag.html").read_text()
+            self.assertIn("niet per se het antwoord", h)
+            self.assertEqual("Zwakke treffers" in h, zwak)
+
+
 class Leesbaar(unittest.TestCase):
     def test_opmaakresten_verdwijnen_en_woorden_blijven(self):
         r = zoeklaag.leesbaar("# Kop\n\n|a|b|\n|---|---|\n||x|\n\n- risk adjust- ment, in- en uitstroom")
