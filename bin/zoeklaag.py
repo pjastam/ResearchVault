@@ -407,9 +407,7 @@ def kern_op_betekenis(treffers: list[dict], vectoren, embed) -> None:
 STIJL = """:root{color-scheme:light dark}body{font:17px/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}
 h1{font-size:1.5rem}h2{margin-top:2.5rem;border-bottom:1px solid #8886}h3{font-size:1.05rem;margin:1.6rem 0 .2rem}
 p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointer}.stuk{white-space:pre-wrap}"""
-KOPPEN = {"bibliotheek": "Bibliotheek", "bibliotheek-lijst": "Bibliotheek: via een literatuurlijst",
-          "los": "Losse bijlagen", "los-lijst": "Losse bijlagen: via een literatuurlijst",
-          "wiki": "Begrippagina's", "notitie": "Notities"}
+KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
 
 
 def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
@@ -420,12 +418,19 @@ def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
     if max((t["score"] for t in lagen.get("bibliotheek", [])), default=0) < ZWAK:
         delen.append("<p><strong>Zwakke treffers: mogelijk staat hierover niets in je bibliotheek.</strong></p>")
     for laag, treffers in lagen.items():
-        delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
+        via_lijst = laag.endswith("-lijst")   # dichtgeklapt onder de sectie erboven
+        if via_lijst:
+            bronnen = "1 bron" if len(treffers) == 1 else f"{len(treffers)} bronnen"
+            delen.append(f"<details><summary>nog {bronnen} via een literatuurlijst</summary>")
+        else:
+            delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
         for n, t in enumerate(treffers, 1):
             tekst = leesbaar(t["tekst"])
             delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(t.get('kern') or kern(tekst, ' '.join(vragen)))}</p>"
                          f"<details><summary>hele stuk · {e(t['sleutel'])} · score {t['score']:.2f}</summary>"
                          f"<p class='stuk'>{e(tekst)}</p></details>")
+        if via_lijst:
+            delen.append("</details>")
     pad = MAP / "uitslag.html"
     pad.touch(mode=0o600)
     pad.write_text("\n".join(delen), encoding="utf-8")
@@ -439,14 +444,18 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
     bibliotheek = open_index()
     embed = bibliotheek.embedding_function
     vectoren = [[float(x) for x in embed.embed_query_text(v)] for v in vragen]
-    lagen = {}
+    lagen, getoond = {}, set()   # getoond: hetzelfde document staat vaak ook los in Zotero; de bibliotheek gaat voor
     for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS))):
-        gewoon, via_lijst = zip(*(zoek_in_index(index, v, aantal) for v in vectoren))
-        lagen[laag] = om_en_om(gewoon, aantal)
-        al = {t["sleutel"] for t in lagen[laag]}
-        rest = [t for t in om_en_om(via_lijst, 2 * aantal) if t["sleutel"] not in al][:MAX_VIA_LIJST]
+        gewoon, via_lijst = zip(*(zoek_in_index(index, v, 2 * aantal) for v in vectoren))   # ruim, voor wat wegvalt
+        kandidaten = [t for lijst in gewoon + via_lijst for t in lijst]
+        dubbel = {t["sleutel"] for t in kandidaten if t["tekst"] in getoond}   # met een van zijn stukken al getoond
+        lagen[laag] = [t for t in om_en_om(gewoon, len(kandidaten)) if t["sleutel"] not in dubbel][:aantal]
+        al = dubbel | {t["sleutel"] for t in lagen[laag]}
+        rest = [t for t in om_en_om(via_lijst, len(kandidaten)) if t["sleutel"] not in al][:MAX_VIA_LIJST]
         if rest:
             lagen[f"{laag}-lijst"] = rest
+        in_beeld = {t["sleutel"] for t in lagen[laag] + rest}
+        getoond |= {t["tekst"] for t in kandidaten if t["sleutel"] in in_beeld}
     kern_op_betekenis([t for laag in ("bibliotheek", "los") for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed)
     for laag, bladen in paginas(paden.VAULT).items():
         lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal), aantal)

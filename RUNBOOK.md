@@ -362,9 +362,11 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   search with your own question only. The two result lists are merged by rank, not by score,
   into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms are
   in `VAKTERMEN` at the top of the script. A question from a file (`--vraag`) is not translated.
-- Sources that were found through a reference list appear in a separate block of at most five
-  (`bibliotheek-lijst`, `los-lijst`). The recognition is a rule of thumb: look there if you
+- Sources that were found through a reference list appear in a separate, folded block of at most
+  five (`bibliotheek-lijst` and `los-lijst` on the screen). The recognition is a rule of thumb: look there if you
   miss a source.
+- An attachment without a parent item is left out if the same passage is already shown from the
+  library.
 - The search always returns the closest passages, also when your library has no answer. The page
   warns when the best library score is below 0.55 (`ZWAK`). A question within your field but
   without an answer can still score higher.

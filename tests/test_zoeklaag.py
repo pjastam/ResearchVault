@@ -289,7 +289,32 @@ class EchteIndex(Basis):
         zoeklaag.zoek(regels.append, ["appel"], 10)
         self.assertEqual([r.split("\t")[:2] for r in regels if r.startswith("los")],
                          [["los", "BBBB2222"], ["los-lijst", "AAAA1111"]])
-        self.assertIn("Losse bijlagen: via een literatuurlijst", (zoeklaag.MAP / "uitslag.html").read_text())
+        h = (zoeklaag.MAP / "uitslag.html").read_text()
+        self.assertIn("nog 1 bron via een literatuurlijst", h)
+        self.assertEqual(h.count("<details>"), h.count("</details>"))
+        self.assertEqual(h.count("<h2>"), 4)
+
+    def test_losse_bijlage_met_zelfde_stuk_als_de_bibliotheek_valt_weg(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel")
+        self.bijlage(2, "BBBB2222", "b.txt", "appel peer")
+        self.werk_bij()
+        stuk = zoeklaag.open_index(zoeklaag.LOS).collection.get(ids=["AAAA1111#0"])["documents"][0]
+        zoeklaag.open_index().upsert_documents([stuk], [{"title": "t"}], ["EEEE5555#0"])
+        regels = []
+        zoeklaag.zoek(regels.append, ["appel"], 1)   # de volgende schuift op
+        self.assertEqual([r.split("\t")[:2] for r in regels if r.startswith(("bib", "los"))],
+                         [["bibliotheek", "EEEE5555"], ["los", "BBBB2222"]])
+
+    def test_dubbele_bijlage_komt_niet_terug_via_haar_literatuurlijst(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel")
+        self.werk_bij()
+        los = zoeklaag.open_index(zoeklaag.LOS)
+        los.upsert_documents([LIJST], [{"title": "a"}], ["AAAA1111#1"])
+        stuk = los.collection.get(ids=["AAAA1111#0"])["documents"][0]
+        zoeklaag.open_index().upsert_documents([stuk, LIJST], [{"title": "t"}] * 2, ["EEEE5555#0", "EEEE5555#1"])
+        regels = []
+        zoeklaag.zoek(regels.append, ["appel"], 10)
+        self.assertEqual([r.split("\t")[:2] for r in regels if r.startswith(("bib", "los"))], [["bibliotheek", "EEEE5555"]])
 
     def test_tweede_vraag_haalt_haar_eigen_beste_bron_naar_boven(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel")
