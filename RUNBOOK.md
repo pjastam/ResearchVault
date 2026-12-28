@@ -365,6 +365,8 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
 - Put a term between double quotes to see only passages that contain it literally:
   `wat betekent "NZa"?`. Whole words only; capitals count if the term has them. With several terms
   a passage must contain them all.
+- Add `auteur:Jansen` or `auteur:"De Vries"` to search only library items by that author. Items
+  without an author in Zotero, loose attachments, wiki pages and notes are then left out.
 - Sources that were found through a reference list appear in a separate, folded block of at most
   five (`bibliotheek-lijst` and `los-lijst` on the screen). The recognition is a rule of thumb: look there if you
   miss a source.

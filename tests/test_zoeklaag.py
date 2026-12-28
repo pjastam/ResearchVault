@@ -122,6 +122,18 @@ class ExacteTermen(unittest.TestCase):
         self.assertTrue(b(())(None))
 
 
+class Auteur(unittest.TestCase):
+    def test_auteur_uit_de_vraag_en_niet_naar_de_vertaler(self):
+        z = zoeklaag.zonder_auteur
+        self.assertEqual(z('wat vindt "NZa" auteur:Jansen?'), ('wat vindt "NZa" ?', ("jansen",)))
+        self.assertEqual(z('Author: “De Vries” why'), ("why", ("de vries",)))
+        self.assertEqual(z("welke auteur schrijft dit"), ("welke auteur schrijft dit", ()))
+        with mock.patch.object(zoeklaag, "vertaal", return_value="why") as vertaal, \
+                mock.patch.object(zoeklaag, "vraag_na", return_value="why"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(zoeklaag.in_beide_talen("waarom auteur:Jansen"), ["waarom auteur:Jansen", "why"])
+        vertaal.assert_called_once_with("waarom")
+
+
 class BeideTalen(unittest.TestCase):
     def test_om_en_om_op_plek_en_elke_bron_een_keer(self):
         def t(sleutel, tekst):
@@ -346,6 +358,22 @@ class EchteIndex(Basis):
                 self.assertEqual([r.split("\t")[1] for r in regels if r.startswith("los\t")], los)
                 self.assertEqual(sum(r.startswith("wiki\t") for r in regels), wiki)
                 self.assertEqual(sum(r.startswith("bibliotheek\t") for r in regels), int(bool(los) and "NZa" not in vragen[0]))
+
+    def test_auteur_beperkt_tot_haar_bibliotheekitems(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel")
+        self.werk_bij()
+        zoeklaag.open_index().upsert_documents(
+            ["appel", "appel NZa", "appel peer NZa"],
+            [{"title": "t", "creators": c} for c in ("Jansen, A.; De Vries, B.", "Jansen, A.", "Jansensen, C.")],
+            ["EEEE5555#0", "FFFF6666#0", "GGGG7777#0"])
+        for vraag, verwacht in (("appel auteur:Jansen", {"EEEE5555", "FFFF6666"}), ('appel auteur:"de vries"', {"EEEE5555"}),
+                                ('appel "NZa" auteur:jansen', {"FFFF6666"}), ("appel auteur:Niemand", set())):
+            with self.subTest(vraag):
+                regels = []
+                zoeklaag.zoek(regels.append, [vraag, "apple"], 10)
+                self.assertEqual({r.split("\t")[1] for r in regels[1:] if "\t" in r}, verwacht)
+        with self.assertRaises(zoeklaag.Weigering):
+            zoeklaag.zoek(print, ["auteur:Jansen"], 10)
 
     def test_tweede_vraag_haalt_haar_eigen_beste_bron_naar_boven(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel")

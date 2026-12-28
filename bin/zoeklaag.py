@@ -8,6 +8,7 @@ zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig loka
 Wie zijn vraag typt, krijgt een lokale vertaling (Nederlands <-> Engels) om na te kijken en zoekt in beide
 talen: het model trekt bronnen in de taal van de vraag voor. Een vraag uit een bestand wordt niet vertaald.
 Een term tussen dubbele aanhalingstekens moet letterlijk in het stuk staan: wat betekent "NZa"?
+Met auteur:Jansen of auteur:"De Vries" zoekt de vraag alleen in bibliotheekitems van die auteur.
 
 Vier lagen, elk met een eigen lijst:
     bibliotheek   Zotero-items, volledige tekst in stukken (index van zotero-mcp)
@@ -261,10 +262,19 @@ def vraag_na(voorstel: str) -> str:
     return r.stdout.strip()
 
 
+AUTEUR = re.compile(r'\b(?:auteur|author):\s*(?:["“”„]([^"“”„]+)["“”]|([^\s"“”„?,;]+))', re.I)
+
+
+def zonder_auteur(vraag: str) -> tuple[str, tuple[str, ...]]:
+    """De vraag zelf, en de auteurs die erin genoemd zijn (kleine letters: hoofdletters tellen niet)."""
+    auteurs = tuple((a or b).strip().lower() for a, b in AUTEUR.findall(vraag))
+    return " ".join(AUTEUR.sub(" ", vraag).split()), auteurs
+
+
 def in_beide_talen(vraag: str) -> list[str]:
     print("vertalen ...", flush=True)
     try:
-        voorstel = vertaal(vraag)
+        voorstel = vertaal(zonder_auteur(vraag)[0])
     except Exception as fout:   # zoeken gaat door zonder vertaling
         print(f"vertalen mislukt ({type(fout).__name__}); typ de vertaling zelf of laat de regel leeg")
         voorstel = ""
@@ -324,17 +334,21 @@ def bevat_alle(termen):
     return lambda tekst: all(p.search(tekst or "") for p in patronen)
 
 
-def stukken_met(termen, verzameling: str) -> list[str]:
-    """Nummers van de stukken met alle termen; rechtstreeks gelezen, want de woordindex van Chroma is niet betrouwbaar."""
+def stukken_met(termen, verzameling: str, auteurs=()) -> list[str]:
+    """Nummers van de stukken met alle termen, van alle auteurs; rechtstreeks gelezen, want de woordindex van Chroma
+    is niet betrouwbaar."""
     # Voorselectie in SQLite zelf, veel sneller; alleen bij hoofdletters, want instr let daarop. Leeg past altijd.
     eerst = next((t.split()[0] for t in termen if not t.islower()), "")
     with contextlib.closing(sqlite3.connect(f"{(MAP / 'chroma_db' / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as con:
         con.create_function("bevat", 1, bevat_alle(termen))
+        con.create_function("van", 1, bevat_alle(auteurs))
+        van = ("AND EXISTS (SELECT 1 FROM embedding_metadata a WHERE a.id = e.id AND a.key = 'creators' "
+               "AND van(a.string_value)) ") if auteurs else ""
         return [r[0] for r in con.execute(
             "SELECT e.embedding_id FROM embeddings e JOIN segments s ON s.id = e.segment_id "
             "JOIN collections c ON c.id = s.collection "
             "JOIN embedding_metadata m ON m.id = e.id AND m.key = 'chroma:document' "
-            "WHERE c.name = ? AND CASE WHEN instr(m.string_value, ?) THEN bevat(m.string_value) ELSE 0 END",
+            f"WHERE c.name = ? {van}AND CASE WHEN instr(m.string_value, ?) THEN bevat(m.string_value) ELSE 0 END",
             (verzameling, eerst))]
 
 
@@ -444,11 +458,13 @@ p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointe
 KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
 
 
-def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
+def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]], auteurs=()) -> None:
     e = html.escape
     delen = [f"<!doctype html><html lang='nl'><meta charset='utf-8'><title>Zoeklaag</title><style>{STIJL}</style>"
              f"<h1>{e(vragen[0])}</h1>", *(f"<p>{e(v)}</p>" for v in vragen[1:]),
              "<p><small>Dit zijn de best passende stukken. Ze bevatten niet per se het antwoord.</small></p>"]
+    if auteurs:
+        delen.append(f"<p>Alleen bibliotheekitems van auteur: {e(', '.join(auteurs))}.</p>")
     if max((t["score"] for t in lagen.get("bibliotheek", [])), default=0) < ZWAK:
         delen.append("<p><strong>Zwakke treffers: mogelijk staat hierover niets in je bibliotheek.</strong></p>")
     for laag, treffers in lagen.items():
@@ -475,15 +491,22 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
     if not (MAP / "chroma_db").is_dir():
         raise Weigering("er is nog geen index; start eerst 'bijwerken'")
     from zotero_mcp.semantic_search import split_into_passages
+    auteurs = zonder_auteur(vragen[0])[1]
+    vragen = [v for v in (zonder_auteur(v)[0] for v in vragen) if v]
+    if not vragen:
+        raise Weigering("typ naast de auteur ook een vraag")
     bibliotheek = open_index()
     embed = bibliotheek.embedding_function
     vectoren = [[float(x) for x in embed.embed_query_text(re.sub(r'["“”„]', "", v))] for v in vragen]
     # Raakt de vertaling haar aanhalingstekens kwijt, dan gelden die van de vraag zelf.
     termen = [exacte_termen(v) or exacte_termen(vragen[0]) for v in vragen]
     lagen, getoond = {}, set()   # getoond: hetzelfde document staat vaak ook los in Zotero; de bibliotheek gaat voor
-    for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS))):
+    indexen = {"bibliotheek": bibliotheek}
+    if not auteurs:   # alleen bibliotheekitems hebben een auteursveld
+        indexen["los"] = open_index(LOS)
+    for laag, index in indexen.items():
         naam = LOS if laag == "los" else "zotero_library"
-        ids = {t: stukken_met(t, naam) if t else None for t in set(termen)}
+        ids = {t: stukken_met(t, naam, auteurs) if t or auteurs else None for t in set(termen)}
         gewoon, via_lijst = zip(*(zoek_in_index(index, v, 2 * aantal, ids[t])   # ruim, voor wat wegvalt
                                   for v, t in zip(vectoren, termen)))
         kandidaten = [t for lijst in gewoon + via_lijst for t in lijst]
@@ -495,11 +518,11 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
             lagen[f"{laag}-lijst"] = rest
         in_beeld = {t["sleutel"] for t in lagen[laag] + rest}
         getoond |= {t["tekst"] for t in kandidaten if t["sleutel"] in in_beeld}
-    kern_op_betekenis([t for laag in ("bibliotheek", "los") for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed,
+    kern_op_betekenis([t for laag in indexen for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed,
                       [t for t in termen if t])
-    for laag, bladen in paginas(paden.VAULT).items():
+    for laag, bladen in ({} if auteurs else paginas(paden.VAULT)).items():
         lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal, termen), aantal)
-    schrijf_uitslag(vragen, lagen)
+    schrijf_uitslag(vragen, lagen, auteurs)
     toon("laag\tsleutel\tscore\tstuk")
     for laag, treffers in lagen.items():
         for t in treffers:
