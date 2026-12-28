@@ -94,6 +94,38 @@ class BestePerBron(unittest.TestCase):
         self.assertAlmostEqual(r[0]["score"], 0.9)
 
 
+class BeideTalen(unittest.TestCase):
+    def test_om_en_om_op_plek_en_elke_bron_een_keer(self):
+        def t(sleutel, tekst):
+            return {"sleutel": sleutel, "tekst": tekst}
+        nl, en = [t("A", "1"), t("B", "2"), t("C", "3")], [t("X", "4"), t("A", "5"), t("Y", "2")]
+        self.assertEqual([r["sleutel"] for r in zoeklaag.om_en_om([nl, en], 10)], ["A", "X", "B", "C"])
+        self.assertEqual([r["sleutel"] for r in zoeklaag.om_en_om([nl, en], 2)], ["A", "X"])
+        self.assertEqual(zoeklaag.om_en_om([nl], 10), nl)
+        self.assertEqual(zoeklaag.om_en_om([], 10), [])
+
+    def test_vertaalopdracht_bevat_vaktermen_en_blijft_op_deze_machine(self):
+        with mock.patch.object(zoeklaag.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value = io.StringIO('{"response": " a\\nb "}')
+            self.assertEqual(zoeklaag.vertaal("mijn vraag"), "a b")
+        verzoek = opener.return_value.open.call_args.args[0]
+        self.assertTrue(verzoek.full_url.startswith("http://localhost:11434/"))
+        opdracht = json.loads(verzoek.data)["prompt"]
+        self.assertIn("risicoverevening = risk equalization\n", opdracht)
+        self.assertTrue(opdracht.endswith("mijn vraag"))
+
+    def test_vertaling_nagekeken_leeg_of_mislukt(self):
+        for uitkomst, antwoord, verwacht in ((["question"], "better question", ["vraag", "better question"]),
+                                             (["question"], "", ["vraag"]),
+                                             (OSError("GEHEIM"), "typed", ["vraag", "typed"])):
+            with self.subTest(verwacht), contextlib.redirect_stdout(io.StringIO()) as scherm, \
+                    mock.patch.object(zoeklaag, "vertaal", side_effect=uitkomst), \
+                    mock.patch.object(zoeklaag, "vraag_na", return_value=antwoord) as na:
+                self.assertEqual(zoeklaag.in_beide_talen("vraag"), verwacht)
+                na.assert_called_once_with("" if isinstance(uitkomst, OSError) else "question")
+                self.assertNotIn("GEHEIM", scherm.getvalue())
+
+
 class Scherm(Basis):
     def test_uitvoer_en_foutmelding_van_een_bibliotheek_blijven_van_het_scherm(self):
         code = ("import os, sys; from pathlib import Path; import zoeklaag\n"
@@ -112,10 +144,12 @@ class Scherm(Basis):
 
     def test_leesbare_uitslag_maakt_tekens_onschadelijk(self):
         zoeklaag.MAP.mkdir()
-        zoeklaag.schrijf_uitslag("<b>vraag", {"wiki": [{"sleutel": "p1", "score": 0.5, "stuk": 0, "link": "file:///x",
+        zoeklaag.schrijf_uitslag(["<b>vraag", "<i>question"], {"wiki": [{"sleutel": "p1", "score": 0.5, "stuk": 0, "link": "file:///x",
                                                        "titel": "<script>", "tekst": "a<b"}]})
         h = (zoeklaag.MAP / "uitslag.html").read_text()
         self.assertNotIn("<script>", h)
+        self.assertNotIn("<i>", h)
+        self.assertIn("&lt;i&gt;question", h)
         self.assertIn("a&lt;b", h)
 
 
@@ -200,7 +234,8 @@ class EchteIndex(Basis):
         @contextlib.contextmanager
         def scherm():
             yield lambda *a: print(*a, file=r)
-        with mock.patch.object(zoeklaag, "alles_naar_logboek", scherm):
+        with mock.patch.object(zoeklaag, "alles_naar_logboek", scherm), \
+                mock.patch.object(zoeklaag, "vertaal", side_effect=AssertionError("vraag uit een bestand: niet vertalen")):
             self.assertEqual(zoeklaag.main(["zoek", "--vraag", str(vraag)]), 0)
         self.assertNotIn("geheim", r.getvalue().lower())
         regels = [x.split("\t") for x in r.getvalue().splitlines() if "\t" in x][1:]
@@ -209,6 +244,17 @@ class EchteIndex(Basis):
         self.assertGreater(float(los[0][2]), 0.99)
         self.assertEqual({x[0] for x in regels}, {"bibliotheek", "los", "wiki"})
         self.assertIn("geheimetitel", (zoeklaag.MAP / "uitslag.html").read_text())
+
+    def test_tweede_vraag_haalt_haar_eigen_beste_bron_naar_boven(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel")
+        self.bijlage(2, "BBBB2222", "b.txt", "appel peer")
+        self.bijlage(3, "CCCC3333", "c.txt", "fiets")
+        self.werk_bij()
+        for vragen, verwacht in ((["appel"], "BBBB2222"), (["appel", "fiets"], "CCCC3333")):
+            regels = []
+            zoeklaag.zoek(regels.append, vragen, 10)
+            los = [r.split("\t")[1] for r in regels if r.startswith("los")]
+            self.assertEqual(los[:2], ["AAAA1111", verwacht])
 
 
 if __name__ == "__main__":

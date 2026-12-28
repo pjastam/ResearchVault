@@ -348,8 +348,8 @@ is still waiting", and the item then stays in `_inbox`.
 ### Search across the whole library
 
 `bin/zoeklaag.py`<!--verify: path=bin/zoeklaag.py--> answers a question from the full text of your Zotero library, attachments
-without a parent item, approved wiki pages and promoted notes. It needs `ollama pull bge-m3` and
-keeps its own index in `vault/.zoeklaag/`, apart from the one used for scoring.
+without a parent item, approved wiki pages and promoted notes. It needs `ollama pull bge-m3`, and
+`ollama pull qwen3.5:9b` for the translation. It keeps its own index in `vault/.zoeklaag/`, apart from the one used for scoring.
 
 ```bash
 /usr/bin/caffeinate -i "$PY" bin/zoeklaag.py bijwerken   # build or update; Zotero must be open
@@ -357,6 +357,11 @@ keeps its own index in `vault/.zoeklaag/`, apart from the one used for scoring.
 open vault/.zoeklaag/uitslag.html                        # the readable result
 ```
 
+- After you type a question, a local model proposes the translation (Dutch to English or the
+  reverse) on a line you can edit. Press Enter to search in both languages, or empty the line to
+  search with your own question only. The two result lists are merged by rank, not by score,
+  into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms are
+  in `VAKTERMEN` at the top of the script. A question from a file (`--vraag`) is not translated.
 - The screen shows counts, item keys and scores only. Titles and text stay in
   `vault/.zoeklaag/`; each question overwrites the result page.
 - The first build takes hours (about 100 seconds per 1,000 passages on an M4). An interrupted

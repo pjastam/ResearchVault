@@ -5,6 +5,9 @@ zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig loka
     zoeklaag.py bijwerken [--limiet N]      index bouwen of bijwerken
     zoeklaag.py zoek [--vraag BESTAND]      vraag uit een bestand, anders van de invoer
 
+Wie zijn vraag typt, krijgt een lokale vertaling (Nederlands <-> Engels) om na te kijken en zoekt in beide
+talen: het model trekt bronnen in de taal van de vraag voor. Een vraag uit een bestand wordt niet vertaald.
+
 Vier lagen, elk met een eigen lijst:
     bibliotheek   Zotero-items, volledige tekst in stukken (index van zotero-mcp)
     los           bijlagen zonder bovenliggend item; zotero-mcp slaat die over
@@ -29,13 +32,36 @@ import html
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.request
+from itertools import zip_longest
 from pathlib import Path
 
 import paden
 
 MAP          = paden.VAULT / ".zoeklaag"
 MODEL        = "bge-m3"
+VERTALER     = "qwen3.5:9b"
+# Adres vast: anders kan OLLAMA_BASE_URL de tekst naar een andere machine sturen.
+OLLAMA       = "http://localhost:11434"
+# Een voorkeursterm per begrip; het model vertaalt deze anders soms te letterlijk.
+VAKTERMEN    = """\
+risicoverevening = risk equalization
+vereveningsformule = risk equalization formula
+vereveningsresultaat = risk equalization result
+risicoselectie = risk selection
+gunstige-risicoselectie = preferred-risk selection
+antiselectie, averechtse selectie = adverse selection
+gereguleerde concurrentie = regulated competition
+premiedifferentiatie = premium differentiation
+risicodeling = risk sharing
+verzekerdenportefeuille = insurance portfolio
+zorgverzekeraar = health insurer
+ziekenfonds = sickness fund
+zorgkosten = healthcare expenditure
+passende zorg = appropriate care
+modelpolis = standard contract"""
 STUK         = 1500        # tekens per stuk; ook de maat van zotero-mcp
 OVERLAP      = 200
 GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
@@ -54,8 +80,7 @@ def gewenst() -> dict:
     return {
         "persist_directory": str(MAP / "chroma_db"),
         "embedding_model": "ollama",
-        # Adres vast: anders kan OLLAMA_BASE_URL de tekst naar een andere machine sturen.
-        "embedding_config": {"model_name": MODEL, "base_url": "http://localhost:11434"},
+        "embedding_config": {"model_name": MODEL, "base_url": OLLAMA},
         "chunking": {"enabled": True, "chunk_size": STUK, "overlap": OVERLAP, "max_chunks_per_item": GEEN_GRENS},
         "extraction": {"pdf_max_pages": GEEN_GRENS},
     }
@@ -206,6 +231,50 @@ def bijwerken(toon, limiet=None) -> int:
 
 # ── Zoeken ───────────────────────────────────────────────────────────────────
 
+def vertaal(vraag: str) -> str:
+    """De vraag in de andere taal, op een regel."""
+    opdracht = ("Vertaal de vraag hieronder: van het Nederlands naar het Engels, of van het Engels naar het Nederlands. "
+                "Laat namen en afkortingen staan. Beantwoord de vraag niet en geef alleen de vertaling.\n\n"
+                f"Gebruik voor deze vaktermen altijd deze vertaling:\n{VAKTERMEN}\n\nVraag: {vraag}")
+    data = json.dumps({"model": VERTALER, "prompt": opdracht, "stream": False, "think": False,
+                       "options": {"temperature": 0}}).encode()
+    verzoek = urllib.request.Request(f"{OLLAMA}/api/generate", data, {"Content-Type": "application/json"})
+    # Zonder proxy: een proxy uit de omgeving zou de vraag van deze machine sturen.
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(verzoek, timeout=120) as r:
+        return " ".join(json.load(r)["response"].split())
+
+
+def vraag_na(voorstel: str) -> str:
+    """Toont de vertaling op een regel die de gebruiker kan aanpassen of leegmaken."""
+    # De regelbewerker van zsh: readline van deze Python (libedit) kan geen ingevulde regel tonen.
+    r = subprocess.run(["/bin/zsh", "-f", "-c", 'vared -p "$PROMPTREGEL" VOORSTEL && print -r -- "$VOORSTEL"'],
+                       env={**os.environ, "VOORSTEL": voorstel,
+                            "PROMPTREGEL": "Vertaling (pas aan of maak leeg), dan Enter: "},
+                       stdout=subprocess.PIPE, encoding="utf-8")
+    return r.stdout.strip()
+
+
+def in_beide_talen(vraag: str) -> list[str]:
+    print("vertalen ...", flush=True)
+    try:
+        voorstel = vertaal(vraag)
+    except Exception as fout:   # zoeken gaat door zonder vertaling
+        print(f"vertalen mislukt ({type(fout).__name__}); typ de vertaling zelf of laat de regel leeg")
+        voorstel = ""
+    ander = vraag_na(voorstel)
+    return [vraag, ander] if ander and ander != vraag else [vraag]
+
+
+def om_en_om(lijsten: list[list[dict]], aantal: int) -> list[dict]:
+    """Voegt samen op plek, niet op score: scores van twee talen zijn niet vergelijkbaar."""
+    uit, gezien = [], set()
+    for t in (t for rij in zip_longest(*lijsten) for t in rij if t):
+        if not gezien & {t["sleutel"], t["tekst"]}:
+            uit.append(t)
+            gezien |= {t["sleutel"], t["tekst"]}
+    return uit[:aantal]
+
+
 def beste_per_bron(ids, afstanden, metas, docs, aantal: int) -> list[dict]:
     """Per bron alleen het beste stuk; de invoer staat al op volgorde van afstand."""
     uit, gezien = {}, set()
@@ -257,19 +326,23 @@ def paginas(vault: Path) -> dict[str, list[tuple[Path, str, str]]]:
     return uit
 
 
-def zoek_in_paginas(bladen, vector, embed, splits, aantal: int) -> list[dict]:
+def zoek_in_paginas(bladen, vectoren, embed, splits, aantal: int) -> list[list[dict]]:
+    """Een lijst per vraag; de pagina's gaan maar een keer door het model."""
     rijen = [(pad, titel, nr, s[0]) for pad, titel, tekst in bladen
              for nr, s in enumerate(splits(f"{titel}\n\n{tekst}", STUK, OVERLAP, GEEN_GRENS))]
     if not rijen:
         return []
-    beste = {}
-    for (pad, titel, nr, stuk), v in zip(rijen, embed([r[3] for r in rijen])):
-        score = sum(float(a) * float(b) for a, b in zip(vector, v))
-        if pad not in beste or score > beste[pad]["score"]:
-            # Een bestandsnaam is een titel, dus het scherm krijgt een code.
-            beste[pad] = {"sleutel": "p" + hashlib.sha256(pad.name.encode()).hexdigest()[:8], "score": score,
-                          "stuk": nr, "titel": titel, "tekst": stuk, "link": pad.as_uri()}
-    return sorted(beste.values(), key=lambda t: -t["score"])[:aantal]
+    stukken, uit = embed([r[3] for r in rijen]), []
+    for vector in vectoren:
+        beste = {}
+        for (pad, titel, nr, stuk), v in zip(rijen, stukken):
+            score = sum(float(a) * float(b) for a, b in zip(vector, v))
+            if pad not in beste or score > beste[pad]["score"]:
+                # Een bestandsnaam is een titel, dus het scherm krijgt een code.
+                beste[pad] = {"sleutel": "p" + hashlib.sha256(pad.name.encode()).hexdigest()[:8], "score": score,
+                              "stuk": nr, "titel": titel, "tekst": stuk, "link": pad.as_uri()}
+        uit.append(sorted(beste.values(), key=lambda t: -t["score"])[:aantal])
+    return uit
 
 
 def leesbaar(tekst: str) -> str:
@@ -298,15 +371,15 @@ p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointe
 KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
 
 
-def schrijf_uitslag(vraag: str, lagen: dict[str, list[dict]]) -> None:
+def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
     e = html.escape
     delen = [f"<!doctype html><html lang='nl'><meta charset='utf-8'><title>Zoeklaag</title><style>{STIJL}</style>"
-             f"<h1>{e(vraag)}</h1>"]
+             f"<h1>{e(vragen[0])}</h1>", *(f"<p>{e(v)}</p>" for v in vragen[1:])]
     for laag, treffers in lagen.items():
         delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
         for n, t in enumerate(treffers, 1):
             tekst = leesbaar(t["tekst"])
-            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(kern(tekst, vraag))}</p>"
+            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(kern(tekst, ' '.join(vragen)))}</p>"
                          f"<details><summary>hele stuk · {e(t['sleutel'])} · score {t['score']:.2f}</summary>"
                          f"<p class='stuk'>{e(tekst)}</p></details>")
     pad = MAP / "uitslag.html"
@@ -314,19 +387,19 @@ def schrijf_uitslag(vraag: str, lagen: dict[str, list[dict]]) -> None:
     pad.write_text("\n".join(delen), encoding="utf-8")
 
 
-def zoek(toon, vraag: str, aantal: int) -> int:
+def zoek(toon, vragen: list[str], aantal: int) -> int:
     instellingen()
     if not (MAP / "chroma_db").is_dir():
         raise Weigering("er is nog geen index; start eerst 'bijwerken'")
     from zotero_mcp.semantic_search import split_into_passages
     bibliotheek = open_index()
     embed = bibliotheek.embedding_function
-    vector = [float(x) for x in embed.embed_query_text(vraag)]
-    lagen = {"bibliotheek": zoek_in_index(bibliotheek, vector, aantal),
-             "los": zoek_in_index(open_index(LOS), vector, aantal)}
+    vectoren = [[float(x) for x in embed.embed_query_text(v)] for v in vragen]
+    lagen = {laag: om_en_om([zoek_in_index(index, v, aantal) for v in vectoren], aantal)
+             for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS)))}
     for laag, bladen in paginas(paden.VAULT).items():
-        lagen[laag] = zoek_in_paginas(bladen, vector, embed, split_into_passages, aantal)
-    schrijf_uitslag(vraag, lagen)
+        lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal), aantal)
+    schrijf_uitslag(vragen, lagen)
     toon("laag\tsleutel\tscore\tstuk")
     for laag, treffers in lagen.items():
         for t in treffers:
@@ -344,15 +417,17 @@ def main(argv=None) -> int:
     b.add_argument("--limiet", type=int, help="alleen de eerste N items en N losse bijlagen (proef)")
     z = sub.add_parser("zoek", help="een vraag stellen")
     z.add_argument("--vraag", type=Path, help="bestand met de vraag; zonder dit van de invoer")
-    z.add_argument("--aantal", type=int, default=10, help="treffers per laag (standaard 10)")
+    z.add_argument("--aantal", type=int, default=20, help="treffers per laag, van beide talen samen (standaard 20)")
     a = p.parse_args(argv)
     try:
         if a.opdracht == "zoek":
-            if a.vraag is None and sys.stdin.isatty():
+            getypt = a.vraag is None and sys.stdin.isatty()
+            if getypt:
                 print("Je vraag, dan Enter: ", end="", flush=True)
             vraag = (a.vraag.read_text(encoding="utf-8") if a.vraag else sys.stdin.readline()).strip()
             if not vraag:
                 raise Weigering("geen vraag gekregen")
+            vragen = in_beide_talen(vraag) if getypt else [vraag]
         MAP.mkdir(mode=0o700, exist_ok=True)
         with open(MAP / "slot", "w") as slot:
             try:
@@ -361,7 +436,7 @@ def main(argv=None) -> int:
                 raise Weigering("de zoeklaag is al bezig") from None
             with alles_naar_logboek() as toon:
                 try:
-                    return zoek(toon, vraag, max(1, a.aantal)) if a.opdracht == "zoek" else bijwerken(toon, a.limiet)
+                    return zoek(toon, vragen, max(1, a.aantal)) if a.opdracht == "zoek" else bijwerken(toon, a.limiet)
                 except Weigering:
                     raise
                 except Exception:
