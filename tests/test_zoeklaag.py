@@ -107,6 +107,21 @@ class Literatuurlijst(unittest.TestCase):
         self.assertFalse(zoeklaag.is_literatuurlijst(""))
 
 
+class ExacteTermen(unittest.TestCase):
+    def test_alleen_dubbele_aanhalingstekens(self):
+        self.assertEqual(zoeklaag.exacte_termen('wat zegt “Van der Lee” over "NZa" in foto\'s?'), ("Van der Lee", "NZa"))
+        self.assertEqual(zoeklaag.exacte_termen("Arrow's theorem 'x' \"\""), ())
+
+    def test_heel_woord_en_hoofdletters(self):
+        b = zoeklaag.bevat_alle
+        self.assertTrue(b(("REM",))("de REM-methode"))
+        self.assertFalse(b(("REM",))("rem of REMARK"))
+        self.assertTrue(b(("passende zorg",))("Passende\nzorg"))
+        self.assertFalse(b(("a.b",))("axb"))
+        self.assertFalse(b(("appel", "peer"))("appel"))
+        self.assertTrue(b(())(None))
+
+
 class BeideTalen(unittest.TestCase):
     def test_om_en_om_op_plek_en_elke_bron_een_keer(self):
         def t(sleutel, tekst):
@@ -315,6 +330,22 @@ class EchteIndex(Basis):
         regels = []
         zoeklaag.zoek(regels.append, ["appel"], 10)
         self.assertEqual([r.split("\t")[:2] for r in regels if r.startswith(("bib", "los"))], [["bibliotheek", "EEEE5555"]])
+
+    def test_exacte_term_beperkt_alle_lagen_ook_zonder_tekens_in_de_vertaling(self):
+        self.bijlage(1, "AAAA1111", "a.txt", "appel")
+        self.bijlage(2, "BBBB2222", "b.txt", "fiets NZa")
+        self.werk_bij()
+        zoeklaag.open_index().upsert_documents(["appel"], [{"title": "t"}], ["EEEE5555#0"])
+        (self.vault / "wiki" / "Een.md").write_text("---\nstatus: published\n---\nappel")
+        (self.vault / "wiki" / "Twee.md").write_text("---\nstatus: published\n---\nfiets NZa")
+        for vragen, los, wiki in ((['appel "NZa"', "appel"], ["BBBB2222"], 1), (["appel", "fiets"], ["AAAA1111", "BBBB2222"], 2),
+                                  (['"bestaatniet"'], [], 0)):
+            with self.subTest(vragen):
+                regels = []
+                zoeklaag.zoek(regels.append, vragen, 10)
+                self.assertEqual([r.split("\t")[1] for r in regels if r.startswith("los\t")], los)
+                self.assertEqual(sum(r.startswith("wiki\t") for r in regels), wiki)
+                self.assertEqual(sum(r.startswith("bibliotheek\t") for r in regels), int(bool(los) and "NZa" not in vragen[0]))
 
     def test_tweede_vraag_haalt_haar_eigen_beste_bron_naar_boven(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel")

@@ -362,6 +362,9 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   search with your own question only. The two result lists are merged by rank, not by score,
   into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms are
   in `VAKTERMEN` at the top of the script. A question from a file (`--vraag`) is not translated.
+- Put a term between double quotes to see only passages that contain it literally:
+  `wat betekent "NZa"?`. Whole words only; capitals count if the term has them. With several terms
+  a passage must contain them all.
 - Sources that were found through a reference list appear in a separate, folded block of at most
   five (`bibliotheek-lijst` and `los-lijst` on the screen). The recognition is a rule of thumb: look there if you
   miss a source.

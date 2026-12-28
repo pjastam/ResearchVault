@@ -7,6 +7,7 @@ zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig loka
 
 Wie zijn vraag typt, krijgt een lokale vertaling (Nederlands <-> Engels) om na te kijken en zoekt in beide
 talen: het model trekt bronnen in de taal van de vraag voor. Een vraag uit een bestand wordt niet vertaald.
+Een term tussen dubbele aanhalingstekens moet letterlijk in het stuk staan: wat betekent "NZa"?
 
 Vier lagen, elk met een eigen lijst:
     bibliotheek   Zotero-items, volledige tekst in stukken (index van zotero-mcp)
@@ -32,6 +33,7 @@ import html
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import urllib.request
@@ -239,7 +241,7 @@ def bijwerken(toon, limiet=None) -> int:
 def vertaal(vraag: str) -> str:
     """De vraag in de andere taal, op een regel."""
     opdracht = ("Vertaal de vraag hieronder: van het Nederlands naar het Engels, of van het Engels naar het Nederlands. "
-                "Laat namen en afkortingen staan. Beantwoord de vraag niet en geef alleen de vertaling.\n\n"
+                "Laat namen, afkortingen en aanhalingstekens staan. Beantwoord de vraag niet en geef alleen de vertaling.\n\n"
                 f"Gebruik voor deze vaktermen altijd deze vertaling:\n{VAKTERMEN}\n\nVraag: {vraag}")
     data = json.dumps({"model": VERTALER, "prompt": opdracht, "stream": False, "think": False,
                        "options": {"temperature": 0}}).encode()
@@ -310,11 +312,38 @@ def beste_per_bron(rijen, aantal: int) -> list[dict]:
     return list(uit.values())[:aantal]
 
 
-def zoek_in_index(index, vector, aantal: int) -> tuple[list[dict], list[dict]]:
-    """Twee lijsten: bronnen met een gewoon stuk, en bronnen met een stuk uit een literatuurlijst."""
-    totaal, vraag = index.collection.count(), aantal * 10
+def exacte_termen(vraag: str) -> tuple[str, ...]:
+    """Wat tussen dubbele aanhalingstekens staat, recht of gekruld."""
+    return tuple(t.strip() for t in re.findall(r'["“”„]([^"“”„]+)["“”]', vraag) if t.strip())
+
+
+def bevat_alle(termen):
+    """Toets of een tekst alle termen als heel woord bevat; hoofdletters tellen alleen als de term ze heeft."""
+    patronen = [re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, t.split())) + r"(?!\w)", re.I if t.islower() else 0)
+                for t in termen]
+    return lambda tekst: all(p.search(tekst or "") for p in patronen)
+
+
+def stukken_met(termen, verzameling: str) -> list[str]:
+    """Nummers van de stukken met alle termen; rechtstreeks gelezen, want de woordindex van Chroma is niet betrouwbaar."""
+    # Voorselectie in SQLite zelf, veel sneller; alleen bij hoofdletters, want instr let daarop. Leeg past altijd.
+    eerst = next((t.split()[0] for t in termen if not t.islower()), "")
+    with contextlib.closing(sqlite3.connect(f"{(MAP / 'chroma_db' / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as con:
+        con.create_function("bevat", 1, bevat_alle(termen))
+        return [r[0] for r in con.execute(
+            "SELECT e.embedding_id FROM embeddings e JOIN segments s ON s.id = e.segment_id "
+            "JOIN collections c ON c.id = s.collection "
+            "JOIN embedding_metadata m ON m.id = e.id AND m.key = 'chroma:document' "
+            "WHERE c.name = ? AND CASE WHEN instr(m.string_value, ?) THEN bevat(m.string_value) ELSE 0 END",
+            (verzameling, eerst))]
+
+
+def zoek_in_index(index, vector, aantal: int, ids=None) -> tuple[list[dict], list[dict]]:
+    """Twee lijsten: bronnen met een gewoon stuk, en bronnen met een stuk uit een literatuurlijst.
+    Met ids alleen binnen die stukken."""
+    totaal, vraag = index.collection.count() if ids is None else len(ids), aantal * 10
     while totaal:
-        r = index.collection.query(query_embeddings=[vector], n_results=min(vraag, totaal),
+        r = index.collection.query(query_embeddings=[vector], n_results=min(vraag, totaal), ids=ids,
                                    include=["documents", "metadatas", "distances"])
         rijen = list(zip(r["ids"][0], r["distances"][0], r["metadatas"][0], r["documents"][0]))
         lijst = [is_literatuurlijst(rij[3] or "") for rij in rijen]
@@ -351,16 +380,18 @@ def paginas(vault: Path) -> dict[str, list[tuple[Path, str, str]]]:
     return uit
 
 
-def zoek_in_paginas(bladen, vectoren, embed, splits, aantal: int) -> list[list[dict]]:
+def zoek_in_paginas(bladen, vectoren, embed, splits, aantal: int, termen) -> list[list[dict]]:
     """Een lijst per vraag; de pagina's gaan maar een keer door het model."""
     rijen = [(pad, titel, nr, s[0]) for pad, titel, tekst in bladen
              for nr, s in enumerate(splits(f"{titel}\n\n{tekst}", STUK, OVERLAP, GEEN_GRENS))]
     if not rijen:
         return []
     stukken, uit = embed([r[3] for r in rijen]), []
-    for vector in vectoren:
+    for vector, bevat in zip(vectoren, map(bevat_alle, termen)):
         beste = {}
         for (pad, titel, nr, stuk), v in zip(rijen, stukken):
+            if not bevat(stuk):
+                continue
             score = sum(float(a) * float(b) for a, b in zip(vector, v))
             if pad not in beste or score > beste[pad]["score"]:
                 # Een bestandsnaam is een titel, dus het scherm krijgt een code.
@@ -394,9 +425,12 @@ def kern(tekst: str, vraag: str) -> str:
     return max(zinsgroepen(tekst), key=lambda g: sum(w in g.lower() for w in woorden))
 
 
-def kern_op_betekenis(treffers: list[dict], vectoren, embed) -> None:
-    """Zet bij elke treffer de zinsgroep die het best bij een van de vragen past."""
-    groepen = [(t, g) for t in treffers for g in zinsgroepen(leesbaar(t["tekst"])) if g]
+def kern_op_betekenis(treffers: list[dict], vectoren, embed, termen=()) -> None:
+    """Zet bij elke treffer de zinsgroep die het best bij een van de vragen past, zo mogelijk met de exacte termen."""
+    groepen = []
+    for t in treffers:
+        alle = [g for g in zinsgroepen(leesbaar(t["tekst"])) if g]
+        groepen += [(t, g) for g in [g for g in alle if any(bevat_alle(x)(g) for x in termen)] or alle]
     beste = {}
     for (t, g), v in zip(groepen, embed([g for _, g in groepen]) if groepen else []):
         score = max(sum(float(a) * float(b) for a, b in zip(vector, v)) for vector in vectoren)
@@ -443,10 +477,15 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
     from zotero_mcp.semantic_search import split_into_passages
     bibliotheek = open_index()
     embed = bibliotheek.embedding_function
-    vectoren = [[float(x) for x in embed.embed_query_text(v)] for v in vragen]
+    vectoren = [[float(x) for x in embed.embed_query_text(re.sub(r'["“”„]', "", v))] for v in vragen]
+    # Raakt de vertaling haar aanhalingstekens kwijt, dan gelden die van de vraag zelf.
+    termen = [exacte_termen(v) or exacte_termen(vragen[0]) for v in vragen]
     lagen, getoond = {}, set()   # getoond: hetzelfde document staat vaak ook los in Zotero; de bibliotheek gaat voor
     for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS))):
-        gewoon, via_lijst = zip(*(zoek_in_index(index, v, 2 * aantal) for v in vectoren))   # ruim, voor wat wegvalt
+        naam = LOS if laag == "los" else "zotero_library"
+        ids = {t: stukken_met(t, naam) if t else None for t in set(termen)}
+        gewoon, via_lijst = zip(*(zoek_in_index(index, v, 2 * aantal, ids[t])   # ruim, voor wat wegvalt
+                                  for v, t in zip(vectoren, termen)))
         kandidaten = [t for lijst in gewoon + via_lijst for t in lijst]
         dubbel = {t["sleutel"] for t in kandidaten if t["tekst"] in getoond}   # met een van zijn stukken al getoond
         lagen[laag] = [t for t in om_en_om(gewoon, len(kandidaten)) if t["sleutel"] not in dubbel][:aantal]
@@ -456,9 +495,10 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
             lagen[f"{laag}-lijst"] = rest
         in_beeld = {t["sleutel"] for t in lagen[laag] + rest}
         getoond |= {t["tekst"] for t in kandidaten if t["sleutel"] in in_beeld}
-    kern_op_betekenis([t for laag in ("bibliotheek", "los") for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed)
+    kern_op_betekenis([t for laag in ("bibliotheek", "los") for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed,
+                      [t for t in termen if t])
     for laag, bladen in paginas(paden.VAULT).items():
-        lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal), aantal)
+        lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal, termen), aantal)
     schrijf_uitslag(vragen, lagen)
     toon("laag\tsleutel\tscore\tstuk")
     for laag, treffers in lagen.items():
