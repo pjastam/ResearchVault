@@ -87,11 +87,24 @@ class Paginas(Basis):
 
 class BestePerBron(unittest.TestCase):
     def test_een_treffer_per_bron_met_cosinus(self):
-        r = zoeklaag.beste_per_bron(["A#3", "A#1", "B#0"], [0.2, 0.4, 1.0], [{"title": "x"}] * 3, ["t", "u", "v"], 10)
+        r = zoeklaag.beste_per_bron([("A#3", 0.2, {"title": "x"}, "t"), ("A#1", 0.4, {}, "u"), ("B#0", 1.0, {}, "v")], 10)
         self.assertEqual([(t["sleutel"], t["stuk"]) for t in r], [("A", 3), ("B", 0)])
-        dubbel = zoeklaag.beste_per_bron(["A#0", "B#0"], [0.2, 0.2], [{}, {}], ["zelfde", "zelfde"], 10)
+        dubbel = zoeklaag.beste_per_bron([("A#0", 0.2, {}, "zelfde"), ("B#0", 0.2, {}, "zelfde")], 10)
         self.assertEqual([t["sleutel"] for t in dubbel], ["A"])
         self.assertAlmostEqual(r[0]["score"], 0.9)
+
+
+LIJST = ("Jansen, A. B., & Smit, C. (2011). Appel. Tijdschrift, 12(3), 45-67. https://doi.org/10.1000/x1\n"
+         "Bakker D, Visser EF (2015) Appel. Journal 8(2):101-119. doi:10.1000/x2\n") * 3
+
+
+class Literatuurlijst(unittest.TestCase):
+    def test_lijst_wel_en_alinea_met_verwijzingen_niet(self):
+        self.assertTrue(zoeklaag.is_literatuurlijst(LIJST))
+        self.assertFalse(zoeklaag.is_literatuurlijst(
+            "Eerder onderzoek (Jansen & Smit, 2011; Bakker et al., 2015) laat zien dat de prijs daalt als het aanbod "
+            "toeneemt. In 2019 was dat effect kleiner, vermoedelijk door nieuwe regels voor de markt. " * 3))
+        self.assertFalse(zoeklaag.is_literatuurlijst(""))
 
 
 class BeideTalen(unittest.TestCase):
@@ -157,6 +170,17 @@ class Leesbaar(unittest.TestCase):
     def test_opmaakresten_verdwijnen_en_woorden_blijven(self):
         r = zoeklaag.leesbaar("# Kop\n\n|a|b|\n|---|---|\n||x|\n\n- risk adjust- ment, in- en uitstroom")
         self.assertEqual(r, "Kop\n\na · b · x\n\nrisk adjustment, in- en uitstroom")
+
+    def test_kern_op_betekenis_kiest_per_treffer_de_best_passende_zinnen(self):
+        vulling = "Een zin. Nog een zin. Weer een zin. "
+        a = {"sleutel": "A", "tekst": vulling + "De appel is rijp. " + vulling}
+        b = {"sleutel": "B", "tekst": vulling + "Een fiets staat buiten. " + vulling}
+        leeg = {"sleutel": "C", "tekst": ""}
+        zoeklaag.kern_op_betekenis([a, b, leeg], [vector("appel"), vector("fiets")], lambda t: [vector(x) for x in t])
+        self.assertIn("appel", a["kern"])
+        self.assertIn("fiets", b["kern"])
+        self.assertNotIn("kern", leeg)
+        zoeklaag.kern_op_betekenis([], [vector("appel")], None)
 
     def test_kern_kiest_de_zinnen_bij_de_vraag(self):
         tekst = "Een. Twee. Drie. Vier. Doelmatigheid stijgt. Zes. Zeven."
@@ -244,6 +268,18 @@ class EchteIndex(Basis):
         self.assertGreater(float(los[0][2]), 0.99)
         self.assertEqual({x[0] for x in regels}, {"bibliotheek", "los", "wiki"})
         self.assertIn("geheimetitel", (zoeklaag.MAP / "uitslag.html").read_text())
+
+    def test_literatuurlijst_staat_apart_en_bron_met_gewoon_stuk_niet_dubbel(self):
+        self.bijlage(1, "AAAA1111", "a.txt", LIJST)
+        self.bijlage(2, "BBBB2222", "b.txt", "appel peer fiets")
+        self.werk_bij()
+        index = zoeklaag.open_index(zoeklaag.LOS)
+        index.upsert_documents([LIJST + "x"], [{"title": "b"}], ["BBBB2222#1"])
+        regels = []
+        zoeklaag.zoek(regels.append, ["appel"], 10)
+        self.assertEqual([r.split("\t")[:2] for r in regels if r.startswith("los")],
+                         [["los", "BBBB2222"], ["los-lijst", "AAAA1111"]])
+        self.assertIn("Losse bijlagen: via een literatuurlijst", (zoeklaag.MAP / "uitslag.html").read_text())
 
     def test_tweede_vraag_haalt_haar_eigen_beste_bron_naar_boven(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel")

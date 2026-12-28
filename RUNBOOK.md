@@ -362,6 +362,9 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   search with your own question only. The two result lists are merged by rank, not by score,
   into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms are
   in `VAKTERMEN` at the top of the script. A question from a file (`--vraag`) is not translated.
+- Sources that were found through a reference list appear in a separate block of at most five
+  (`bibliotheek-lijst`, `los-lijst`). The recognition is a rule of thumb: look there if you
+  miss a source.
 - The screen shows counts, item keys and scores only. Titles and text stay in
   `vault/.zoeklaag/`; each question overwrites the result page.
 - The first build takes hours (about 100 seconds per 1,000 passages on an M4). An interrupted

@@ -66,6 +66,8 @@ STUK         = 1500        # tekens per stuk; ook de maat van zotero-mcp
 OVERLAP      = 200
 GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
 LOS          = "losse_bijlagen"
+OP_BETEKENIS = 10          # treffers per laag waarvan het model de getoonde zinnen kiest; kost rekentijd
+MAX_VIA_LIJST = 5          # bronnen in het blokje "via een literatuurlijst"
 PER_AANROEP  = 64
 OVERGESLAGEN = {"index.md", "log.md"}   # boekhouding van de wiki-motor
 
@@ -275,10 +277,26 @@ def om_en_om(lijsten: list[list[dict]], aantal: int) -> list[dict]:
     return uit[:aantal]
 
 
-def beste_per_bron(ids, afstanden, metas, docs, aantal: int) -> list[dict]:
-    """Per bron alleen het beste stuk; de invoer staat al op volgorde van afstand."""
+# Kenmerken van een literatuurlijst, met per kenmerk een plafond en een gewicht (per 1.000 tekens geteld).
+LIJSTKENMERKEN = (
+    (re.compile(r"\b(?:19[5-9]\d|20[0-3]\d)[a-z]?\b"), 8, 1),                                        # jaartal
+    (re.compile(r"\b[A-ZÀ-Þ][\w'’\-]+,? (?:[A-Z]\.?[ \-]?){1,3}(?=[,;.&(]| and | en |$)"), 10, .7),   # naam met initialen
+    (re.compile(r"\b\d+ ?\(\d+[^)]{0,6}\) ?[:,]|\b\d+ ?: ?e?\d+ ?[-–]|\bpp?\. ?\d+|\b\d{2,4}[-–]\d{2,4}\b"), 8, 1),  # bladzijden
+    (re.compile(r"doi|https?://|10\.\d{4}/", re.I), 6, .5),
+)
+
+
+def is_literatuurlijst(stuk: str) -> bool:
+    """shortcut: vuistregel, geteld op 28 dec 2026: herkent 65%, 2,3% ten onrechte. Daarom apart tonen, nooit weglaten."""
+    per_duizend = 1000 / max(len(stuk), 300)
+    return sum(min(len(k.findall(stuk)) * per_duizend, plafond) * gewicht
+               for k, plafond, gewicht in LIJSTKENMERKEN) >= 10
+
+
+def beste_per_bron(rijen, aantal: int) -> list[dict]:
+    """Per bron alleen het beste stuk; de rijen (id, afstand, metadata, tekst) staan al op volgorde van afstand."""
     uit, gezien = {}, set()
-    for id_, afstand, meta, doc in zip(ids, afstanden, metas, docs):
+    for id_, afstand, meta, doc in rijen:
         sleutel, _, stuk = id_.partition("#")
         if sleutel not in uit and doc not in gezien:   # hetzelfde bestand kan twee keer in Zotero staan
             gezien.add(doc)
@@ -289,16 +307,20 @@ def beste_per_bron(ids, afstanden, metas, docs, aantal: int) -> list[dict]:
     return list(uit.values())[:aantal]
 
 
-def zoek_in_index(index, vector, aantal: int) -> list[dict]:
+def zoek_in_index(index, vector, aantal: int) -> tuple[list[dict], list[dict]]:
+    """Twee lijsten: bronnen met een gewoon stuk, en bronnen met een stuk uit een literatuurlijst."""
     totaal, vraag = index.collection.count(), aantal * 10
     while totaal:
         r = index.collection.query(query_embeddings=[vector], n_results=min(vraag, totaal),
                                    include=["documents", "metadatas", "distances"])
-        gevonden = beste_per_bron(r["ids"][0], r["distances"][0], r["metadatas"][0], r["documents"][0], aantal)
-        if len(gevonden) >= aantal or vraag >= min(totaal, 5000):
-            return gevonden
+        rijen = list(zip(r["ids"][0], r["distances"][0], r["metadatas"][0], r["documents"][0]))
+        lijst = [is_literatuurlijst(rij[3] or "") for rij in rijen]
+        gewoon, via_lijst = (beste_per_bron([rij for rij, x in zip(rijen, lijst) if x is soort], aantal)
+                             for soort in (False, True))
+        if len(gewoon) >= aantal or vraag >= min(totaal, 5000):
+            return gewoon, via_lijst
         vraag *= 4   # een paar lange documenten vullen de lijst; ruimer vragen
-    return []
+    return [], []
 
 
 def lees_pagina(pad: Path) -> tuple[dict, str]:
@@ -354,21 +376,37 @@ def leesbaar(tekst: str) -> str:
     return "\n\n".join(a for a in alineas if a)
 
 
-def kern(tekst: str, vraag: str) -> str:
-    """De drie opeenvolgende zinnen met de meeste woorden uit de vraag, hooguit 450 tekens."""
+def zinsgroepen(tekst: str) -> list[str]:
+    """Elke drie opeenvolgende zinnen, hooguit 450 tekens."""
     zinnen = re.split(r"(?<=[.!?])\s+|\n\n| · ", tekst)
     if len(zinnen) > 3 and zinnen[0][:1].islower():   # een stuk begint vaak midden in een woord
         zinnen = zinnen[1:]
+    groepen = (" ".join(zinnen[i:i + 3]) for i in range(max(1, len(zinnen) - 2)))
+    return [g if len(g) <= 450 else g[:450].rsplit(" ", 1)[0] + " …" for g in groepen]
+
+
+def kern(tekst: str, vraag: str) -> str:
+    """De zinsgroep met de meeste woorden uit de vraag."""
     woorden = {w for w in re.findall(r"\w+", vraag.lower()) if len(w) > 4}
-    groepen = [" ".join(zinnen[i:i + 3]) for i in range(max(1, len(zinnen) - 2))]
-    beste = max(groepen, key=lambda g: sum(w in g.lower() for w in woorden))
-    return beste if len(beste) <= 450 else beste[:450].rsplit(" ", 1)[0] + " …"
+    return max(zinsgroepen(tekst), key=lambda g: sum(w in g.lower() for w in woorden))
+
+
+def kern_op_betekenis(treffers: list[dict], vectoren, embed) -> None:
+    """Zet bij elke treffer de zinsgroep die het best bij een van de vragen past."""
+    groepen = [(t, g) for t in treffers for g in zinsgroepen(leesbaar(t["tekst"])) if g]
+    beste = {}
+    for (t, g), v in zip(groepen, embed([g for _, g in groepen]) if groepen else []):
+        score = max(sum(float(a) * float(b) for a, b in zip(vector, v)) for vector in vectoren)
+        if score > beste.get(t["sleutel"], -2):
+            beste[t["sleutel"]], t["kern"] = score, g
 
 
 STIJL = """:root{color-scheme:light dark}body{font:17px/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}
 h1{font-size:1.5rem}h2{margin-top:2.5rem;border-bottom:1px solid #8886}h3{font-size:1.05rem;margin:1.6rem 0 .2rem}
 p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointer}.stuk{white-space:pre-wrap}"""
-KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
+KOPPEN = {"bibliotheek": "Bibliotheek", "bibliotheek-lijst": "Bibliotheek: via een literatuurlijst",
+          "los": "Losse bijlagen", "los-lijst": "Losse bijlagen: via een literatuurlijst",
+          "wiki": "Begrippagina's", "notitie": "Notities"}
 
 
 def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
@@ -379,7 +417,7 @@ def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]]) -> None:
         delen.append(f"<h2>{e(KOPPEN[laag])}</h2>" + ("" if treffers else "<p>Geen treffers.</p>"))
         for n, t in enumerate(treffers, 1):
             tekst = leesbaar(t["tekst"])
-            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(kern(tekst, ' '.join(vragen)))}</p>"
+            delen.append(f"<h3>{n}. <a href='{e(t['link'])}'>{e(t['titel'])}</a></h3><p>{e(t.get('kern') or kern(tekst, ' '.join(vragen)))}</p>"
                          f"<details><summary>hele stuk · {e(t['sleutel'])} · score {t['score']:.2f}</summary>"
                          f"<p class='stuk'>{e(tekst)}</p></details>")
     pad = MAP / "uitslag.html"
@@ -395,8 +433,15 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
     bibliotheek = open_index()
     embed = bibliotheek.embedding_function
     vectoren = [[float(x) for x in embed.embed_query_text(v)] for v in vragen]
-    lagen = {laag: om_en_om([zoek_in_index(index, v, aantal) for v in vectoren], aantal)
-             for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS)))}
+    lagen = {}
+    for laag, index in (("bibliotheek", bibliotheek), ("los", open_index(LOS))):
+        gewoon, via_lijst = zip(*(zoek_in_index(index, v, aantal) for v in vectoren))
+        lagen[laag] = om_en_om(gewoon, aantal)
+        al = {t["sleutel"] for t in lagen[laag]}
+        rest = [t for t in om_en_om(via_lijst, 2 * aantal) if t["sleutel"] not in al][:MAX_VIA_LIJST]
+        if rest:
+            lagen[f"{laag}-lijst"] = rest
+    kern_op_betekenis([t for laag in ("bibliotheek", "los") for t in lagen[laag][:OP_BETEKENIS]], vectoren, embed)
     for laag, bladen in paginas(paden.VAULT).items():
         lagen[laag] = om_en_om(zoek_in_paginas(bladen, vectoren, embed, split_into_passages, aantal), aantal)
     schrijf_uitslag(vragen, lagen)
