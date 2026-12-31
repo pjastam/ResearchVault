@@ -519,5 +519,264 @@ class EchteIndex(Basis):
             self.assertEqual(los[:2], ["AAAA1111", verwacht])
 
 
+@unittest.skipUnless(MET_ZOTERO_MCP, "alleen onder de Python van zotero-mcp")
+class Leveren(Basis):
+    """Proef 1 en 2 van bouwstap 7a: niets vertrouwelijks bereikt de schrijfpijplijn. Alles verzonnen."""
+
+    BEGRIP = "---\ntitle: Appels\nstatus: published\n---\nWIKITEKST over de appel.\n"
+
+    def setUp(self):
+        super().setUp()
+        from zotero_mcp import local_db
+        from zotero_mcp.embeddings.providers.ollama import OllamaEmbeddingFunction
+        self.zotero = self.vault.parent / "zotero.sqlite"
+        self.db = sqlite3.connect(self.zotero)
+        self.addCleanup(self.db.close)
+        self.db.executescript(
+            "CREATE TABLE items(itemID INTEGER PRIMARY KEY, key); CREATE TABLE deletedItems(itemID);"
+            "CREATE TABLE itemAttachments(itemID, parentItemID); CREATE TABLE itemNotes(itemID, parentItemID);"
+            "CREATE TABLE itemAnnotations(itemID, parentItemID); CREATE TABLE tags(tagID INTEGER PRIMARY KEY, name);"
+            "CREATE TABLE itemTags(itemID, tagID); CREATE TABLE fields(fieldID, fieldName);"
+            "CREATE TABLE itemData(itemID, fieldID, valueID); CREATE TABLE itemDataValues(valueID INTEGER PRIMARY KEY, value);"
+            "INSERT INTO fields VALUES(1, 'title'), (2, 'DOI'); INSERT INTO tags VALUES(1, 'vertrouwelijk'), (2, 'gewoon');")
+        self.lezer = SimpleNamespace(db_path=str(self.zotero), _get_connection=lambda: self.db, close=lambda: None,
+                                     _connection_target=("snapshot", ""))
+        for doel, naam, waarde in (
+                (OllamaEmbeddingFunction, "_embed_batch", lambda _z, teksten, is_query=False: [vector(x) for x in teksten]),
+                (local_db, "LocalZoteroReader", lambda: self.lezer), (zoeklaag, "alleen_hier", lambda *m: None),
+                (zoeklaag, "vertaal", lambda v: "apple " + v)):
+            q = mock.patch.object(doel, naam, waarde)
+            q.start()
+            self.addCleanup(q.stop)
+        zoeklaag.instellingen()
+        self.index = zoeklaag.open_index()
+        self.item("SCHOON01", "SCHONETEKST over een appel")
+        self.item("GEHEIM01", "GEHEIMETEKST over een appel", tag=1)
+
+    def item(self, sleutel, tekst, tag=None, titel=None, doi=None, weg=False):
+        nr = self.db.execute("INSERT INTO items(key) VALUES(?)", (sleutel,)).lastrowid
+        for veld, waarde in ((1, titel or f"Titel {sleutel}"), (2, doi)):
+            if waarde:
+                w = self.db.execute("INSERT INTO itemDataValues(value) VALUES(?)", (waarde,)).lastrowid
+                self.db.execute("INSERT INTO itemData VALUES(?, ?, ?)", (nr, veld, w))
+        if tag:
+            self.db.execute("INSERT INTO itemTags VALUES(?, ?)", (nr, tag))
+        if weg:
+            self.db.execute("INSERT INTO deletedItems VALUES(?)", (nr,))
+        self.db.commit()
+        if tekst:
+            self.index.upsert_documents([tekst], [{"title": sleutel, "creators": "Jansen, A."}], [f"{sleutel}#0"])
+        return nr
+
+    def kind(self, tabel, ouder, tag=None):
+        nr = self.db.execute("INSERT INTO items(key) VALUES(?)", (f"KIND{self.db.execute('SELECT count(*) FROM items').fetchone()[0]:04}",)).lastrowid
+        self.db.execute(f"INSERT INTO {tabel} VALUES(?, ?)", (nr, ouder))
+        if tag:
+            self.db.execute("INSERT INTO itemTags VALUES(?, ?)", (nr, tag))
+        self.db.commit()
+        return nr
+
+    def synto(self, **bronnen):
+        """Verzonnen staat van synto: per pagina (bronnen van het artikel, bronnen van het begrip)."""
+        (self.vault / ".synto").mkdir(exist_ok=True)
+        with contextlib.closing(sqlite3.connect(self.vault / ".synto" / "state.db")) as con:
+            con.executescript("CREATE TABLE concept_entities(id, status, merged_into); CREATE TABLE concepts(entity_id, source_path);"
+                              "CREATE TABLE wiki_articles(path, entity_id, sources, status);")
+            for naam, (artikel, begrip) in bronnen.items():
+                con.execute("INSERT INTO concept_entities VALUES(?, 'active', NULL)", (naam,))
+                # De bron hangt aan een begrip dat in dit begrip is opgegaan.
+                con.execute("INSERT INTO concept_entities VALUES(?, 'merged', ?)", (naam + "-oud", naam))
+                con.executemany("INSERT INTO concepts VALUES(?, ?)", [(naam + "-oud", b) for b in begrip])
+                con.execute("INSERT INTO wiki_articles VALUES(?, ?, ?, 'published')", (f"wiki/{naam}.md", naam, json.dumps(artikel)))
+                (self.vault / "wiki" / f"{naam}.md").write_text(self.BEGRIP.replace("WIKITEKST", f"WIKI{naam.upper()}"))
+            con.commit()
+
+    def onderwerp(self, naam, blok="vertrouwelijk_blok: nee\n", bronnen="bronnen:\n- SCHOON01\n", tekst="appel"):
+        map_ = self.vault / "wiki" / "onderwerpen"
+        map_.mkdir(exist_ok=True)
+        (map_ / f"{naam}.md").write_text(f"---\ntitle: {naam}\nstatus: published\n{blok}{bronnen}---\nPAGINA{naam.upper()} {tekst}\n")
+
+    def draai(self, vragen=("appel",), code=0, aantal=10):
+        b, doel = self.vault.parent / "vragen.json", self.vault.parent / "uit.json"
+        doel.unlink(missing_ok=True)
+        b.write_text(json.dumps(list(vragen)))
+        # De scherm-omleiding werkt op bestandsniveau; vang haar in een bestand.
+        with tempfile.TemporaryFile("w+") as f:
+            sys.stdout.flush()
+            oud = os.dup(1)
+            os.dup2(f.fileno(), 1)
+            try:
+                with os.fdopen(os.dup(1), "w") as s, contextlib.redirect_stdout(s):
+                    uitkomst = zoeklaag.main(["lever", "--vragen", str(b), "--uit", str(doel), "--aantal", str(aantal)])
+                    s.flush()
+            finally:
+                os.dup2(oud, 1)
+                os.close(oud)
+            f.seek(0)
+            self.scherm = f.read()
+        self.assertEqual(uitkomst, code, self.scherm)
+        self.assertEqual(doel.exists(), code == 0)
+        for woord in ("TEKST", "Titel", "PAGINA", "WIKI", "BLOKZIN", "NOTITIE", "appel"):
+            self.assertNotIn(woord, self.scherm)
+        self.levering = doel.read_text() if doel.exists() else ""
+        return json.loads(self.levering) if self.levering else None
+
+    def sleutels(self, d):
+        return {f["sleutel"] for v in d["vragen"] for f in v["fragmenten"]}
+
+    def test_gemarkeerd_item_gaat_niet_mee_en_de_rest_wel(self):
+        d = self.draai()
+        self.assertEqual(self.sleutels(d), {"SCHOON01"})
+        self.assertNotIn("GEHEIM", self.levering)
+        self.assertEqual((self.vault.parent / "uit.json").stat().st_mode & 0o777, 0o600)
+        self.assertFalse((zoeklaag.MAP / "uitslag.html").exists())
+        self.assertEqual(d["vragen"][0]["vertaling"], "apple appel")
+        self.assertEqual(d["vragen"][0]["fragmenten"][0]["label"], "ruwe bron")
+
+    def test_tag_op_bijlage_notitie_of_annotatie_telt_voor_de_publicatie(self):
+        for n, tabel in enumerate(("itemAttachments", "itemNotes")):
+            self.kind(tabel, self.item(f"VIAKIND{n}", f"VIAKINDTEKST{n} appel"), tag=1)
+        bijlage = self.kind("itemAttachments", self.item("VIAANNO1", "VIAANNOTEKST appel"))
+        self.kind("itemAnnotations", bijlage, tag=1)
+        self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_andere_schrijfwijze_van_de_tag_telt(self):
+        self.db.execute("INSERT INTO tags VALUES(3, ' Vertrouwelijk')")
+        self.item("GEHEIM02", "ANDERS appel", tag=3)
+        self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_dubbel_van_een_gemarkeerd_item_valt_ook_weg(self):
+        self.item("DUBBEL01", "geheimetekst  over een appel")                        # zelfde tekst
+        self.item("DUBBEL02", "ANDERSGELEZEN appel", titel="titel  GEHEIM01")         # zelfde titel, andere tekstlaag
+        self.item("GEHEIM03", "DERDE appel", tag=1, doi="10.1/ABC")
+        self.item("DUBBEL03", "VIERDE appel", doi="https://doi.org/10.1/abc")
+        self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_geweigerde_bronnen_verdringen_de_goede_niet(self):
+        for n in range(60):
+            self.item(f"GEHEIM{n + 10:02}", f"appel appel appel nummer {n}", tag=1)
+        self.assertEqual(self.sleutels(self.draai(aantal=1)), {"SCHOON01"})
+
+    def test_prullenbak_en_verdwenen_items_doen_niet_mee(self):
+        self.item("WEGGOOI1", "WEGGEGOOID appel", weg=True)
+        self.index.upsert_documents(["SPOOK appel"], [{"title": "x"}], ["SPOOK001#0"])
+        self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_losse_bijlagen_doen_niet_mee(self):
+        zoeklaag.open_index(zoeklaag.LOS).upsert_documents(["LOSSETEKST appel"], [{"title": "x"}], ["LOSBIJL1#0"])
+        self.kind("itemAttachments", None)
+        self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_nul_gemarkeerde_items_stopt(self):
+        self.db.execute("DELETE FROM itemTags")
+        self.db.commit()
+        self.draai(code=1)
+        self.assertIn("geen enkel item draagt de tag", self.scherm)
+
+    def test_nieuwste_wijzigingen_niet_leesbaar_stopt(self):
+        Path(str(self.zotero) + "-wal").write_bytes(b"x")
+        self.lezer._connection_target = ("inplace", None)
+        self.draai(code=1)
+        self.assertIn("nieuwste wijzigingen", self.scherm)
+
+    def test_zotero_onleesbaar_stopt(self):
+        self.db.execute("DROP TABLE itemNotes")
+        self.db.commit()
+        self.draai(code=1)
+
+    def test_begrippagina_alleen_als_al_haar_bronnen_mee_mogen(self):
+        schoon, geheim = "raw/a__SCHOON01.md", "raw/b__GEHEIM01.md"
+        self.synto(goed=([schoon], [schoon]), artikel=([schoon, geheim], [schoon]), begrip=([schoon], [geheim]),
+                   notitie=([schoon, "raw/notes/ABCDEFGH.md"], []), leeg=([], []), onbekend=(["raw/zomaar.md"], []))
+        (self.vault / "wiki" / "nieuw.md").write_text(self.BEGRIP)      # synto kent haar niet
+        d = self.draai()
+        self.assertIn("WIKIGOED", self.levering)
+        for naam in ("ARTIKEL", "BEGRIP", "NOTITIE", "LEEG", "ONBEKEND", "TEKST over de"):
+            self.assertNotIn(f"WIKI{naam}", self.levering)
+        self.assertEqual(d["weggevallen_paginas"]["wiki"], 6)
+
+    def test_synto_bezig_stopt(self):
+        self.synto(goed=(["raw/a__SCHOON01.md"], []))
+        (self.vault / ".synto" / "state.db-wal").write_bytes(b"x")
+        self.draai(code=1)
+        self.assertIn("synto is bezig", self.scherm)
+
+    def test_onderwerppagina_zonder_blok_met_schone_bronnen_gaat_mee(self):
+        self.onderwerp("a")
+        self.onderwerp("b", bronnen="bronnen: ['SCHOON01']\n")
+        self.onderwerp("c", bronnen="bronnen:\n- SCHOON01\n- GEHEIM01\n")
+        self.onderwerp("d", tekst="appel [Zotero](zotero://select/library/items/GEHEIM01)")
+        self.onderwerp("e", bronnen="")
+        self.onderwerp("f", bronnen="bronnen:\n- geen sleutel\n")
+        d = self.draai()
+        self.assertEqual([x in self.levering for x in ("PAGINAA", "PAGINAB", "PAGINAC", "PAGINAD", "PAGINAE", "PAGINAF")],
+                         [True, True] + [False] * 4)
+        self.assertEqual(d["weggevallen_paginas"]["onderwerp"], 4)
+
+    def test_blok_wordt_weggeknipt_en_bij_twijfel_valt_de_pagina_weg(self):
+        b, e, ja = zoeklaag.BLOK_BEGIN, zoeklaag.BLOK_EIND, "vertrouwelijk_blok: ja\n"
+        blok = f"{b}\n## Uit vertrouwelijke bronnen\nBLOKZIN appel zotero://select/library/items/GEHEIM01\n{e}"
+        self.onderwerp("goed", ja, tekst=f"appel VOOR\n{blok}\nNA appel")
+        fout = {"geenveld": ("", "appel"), "nee": ("vertrouwelijk_blok: nee\n", blok), "zonder": (ja, "BLOKZIN appel"),
+                "geeneind": (ja, blok.replace(e, "")), "omgekeerd": (ja, f"{e} BLOKZIN {b}"), "twee": (ja, blok + blok),
+                "vreemd": ("vertrouwelijk_blok: misschien\n", blok), "kopbuiten": (ja, f"{blok}\n## Uit  Vertrouwelijke bronnen\nBLOKZIN"),
+                "typfout": ("vertrouwelijk_blok: nee\n", "<!--vertrouwelijk:begin--> BLOKZIN"),
+                "alleenkop": ("vertrouwelijk_blok: nee\n", "## Uit vertrouwelijke bronnen\nBLOKZIN")}
+        for naam, (veld, tekst) in fout.items():
+            self.onderwerp(naam, veld, tekst=tekst)
+        d = self.draai()
+        self.assertIn("VOOR", self.levering)
+        self.assertIn("NA appel", self.levering)
+        self.assertNotIn("BLOKZIN", self.levering)
+        self.assertEqual(d["weggevallen_paginas"]["onderwerp"], len(fout))
+
+    def test_notitie_alleen_met_verklaring(self):
+        for naam, kop in (("met", "niet_vertrouwelijk: 2026-12-31\n"), ("zonder", ""), ("ja", "niet_vertrouwelijk: ja\n"),
+                          ("tag", 'niet_vertrouwelijk: 2026-12-31\ntags: ["Vertrouwelijk"]\n')):
+            (self.vault / "raw" / "notes" / f"{naam}.md").write_text(f"---\ntitle: x\n{kop}---\nNOTITIE{naam.upper()} appel\n")
+        self.draai()
+        self.assertEqual([f"NOTITIE{x}" in self.levering for x in ("MET", "ZONDER", "JA", "TAG")], [True, False, False, False])
+
+    def test_promoten_zet_de_verklaring_alleen_met_de_vlag(self):
+        spec = importlib.util.spec_from_file_location("promoot", BIN / "promote-to-raw.py")
+        promoot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(promoot)
+        bron = self.vault.parent / "idee.md"
+        bron.write_text("---\ntitle: x\nniet_vertrouwelijk: 2026-01-01\n---\nNOTITIEBRON appel\n")   # de vlag telt, niet de bron
+        for vlag in ([], ["--niet-vertrouwelijk"]):
+            argv = ["promote", "--note", str(bron), "--no-ingest", *vlag]
+            with mock.patch.multiple(promoot, VAULT_ROOT=self.vault.parent, RAW_NOTES_DIR=self.vault / "raw" / "notes"), \
+                    mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                promoot.main()
+            self.draai()
+            self.assertEqual("NOTITIEBRON" in self.levering, bool(vlag))
+
+    def test_meer_vragen_en_mislukte_vertaling(self):
+        with mock.patch.object(zoeklaag, "vertaal", side_effect=OSError):
+            d = self.draai(["appel", "auteur:Pietersen appel"])
+        self.assertEqual([(len(v["fragmenten"]), v["vertaling"]) for v in d["vragen"]], [(1, None), (0, None)])
+        self.assertIn("zonder vertaling 2", self.scherm)
+
+    def test_bestaand_uitvoerbestand_blijft_staan(self):
+        doel = self.vault.parent / "uit.json"
+        doel.write_text("van gisteren")
+        (self.vault.parent / "vragen.json").write_text('["appel"]')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(zoeklaag.main(["lever", "--vragen", str(self.vault.parent / "vragen.json"), "--uit", str(doel)]), 1)
+        self.assertEqual(doel.read_text(), "van gisteren")
+
+
+class AlleenHier(unittest.TestCase):
+    def test_doorgestuurd_model_of_geen_antwoord_weigert(self):
+        for antwoord, goed in (({}, True), ({"remote_host": "https://elders"}, False), ({"remote_model": "x"}, False), (None, False)):
+            opener = mock.Mock()
+            opener.open.side_effect = OSError if antwoord is None else lambda *a, **k: io.BytesIO(json.dumps(antwoord).encode())
+            with mock.patch.object(zoeklaag.urllib.request, "build_opener", return_value=opener):
+                if goed:
+                    zoeklaag.alleen_hier("m")
+                else:
+                    self.assertRaises(zoeklaag.Weigering, zoeklaag.alleen_hier, "m")
+
+
 if __name__ == "__main__":
     unittest.main()

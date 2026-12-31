@@ -9,7 +9,7 @@ de concepten extraheert. Evoluerend denken = VERVANGEN: her-promoteer met dezelf
 
 Gebruik:
     python3 bin/promote-to-raw.py --note PAD [--slug SLUG] [--title TITEL]
-                                      [--tags a,b] [--no-ingest]
+                                      [--tags a,b] [--no-ingest] [--niet-vertrouwelijk]
 
 Output (stdout, JSON):
     {"status": "ok", "path": "vault/raw/notes/<slug>.md", "ingested": true}
@@ -87,6 +87,8 @@ def main() -> None:
     ap.add_argument("--title", help="Titel (default: frontmatter-title of bestandsstam).")
     ap.add_argument("--tags", help="Extra tags, kommagescheiden.")
     ap.add_argument("--no-ingest", action="store_true", help="Alleen snapshot; geen ingest door de wiki-motor.")
+    ap.add_argument("--niet-vertrouwelijk", action="store_true",
+                    help="Je verklaart dat er niets vertrouwelijks in de notitie staat; zonder dit gebruikt de schrijfpijplijn haar niet.")
     args = ap.parse_args()
 
     src = Path(args.note).expanduser()
@@ -114,6 +116,8 @@ def main() -> None:
              "source_type: personal",
              f"origin_uri: {json.dumps(str(src.resolve()), ensure_ascii=False)}",
              f"promoted_at: {date.today().isoformat()}"]
+    if args.niet_vertrouwelijk:
+        lines.append(f"niet_vertrouwelijk: {date.today().isoformat()}")
     if meta.get("created"):
         lines.append(f"created: {json.dumps(meta['created'])}")
     if meta.get("updated"):

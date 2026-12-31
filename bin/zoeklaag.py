@@ -5,6 +5,7 @@ zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig loka
     zoeklaag.py bijwerken [--limiet N]      index bouwen of bijwerken
     zoeklaag.py omzetten [--limiet N]       pdf's opnieuw lezen waarvan de lijst een andere tekst vraagt
     zoeklaag.py zoek [--vraag BESTAND]      vraag uit een bestand, anders van de invoer
+    zoeklaag.py lever --vragen B --uit B    fragmenten voor de schrijfpijplijn, zonder vertrouwelijke bronnen
 
 Wie zijn vraag typt, krijgt een lokale vertaling (Nederlands <-> Engels) om na te kijken en zoekt in beide
 talen: het model trekt bronnen in de taal van de vraag voor. Een vraag uit een bestand wordt niet vertaald.
@@ -44,6 +45,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 import paden
+import wiki_backend
 
 MAP          = paden.VAULT / ".zoeklaag"
 MODEL        = "bge-m3"
@@ -439,14 +441,16 @@ def stukken_met(termen, verzameling: str, auteurs=()) -> list[str]:
             (verzameling, eerst))]
 
 
-def zoek_in_index(index, vector, aantal: int, ids=None) -> tuple[list[dict], list[dict]]:
+def zoek_in_index(index, vector, aantal: int, ids=None, mee=None) -> tuple[list[dict], list[dict]]:
     """Twee lijsten: bronnen met een gewoon stuk, en bronnen met een stuk uit een literatuurlijst.
-    Met ids alleen binnen die stukken."""
+    Met ids alleen binnen die stukken; met mee(sleutel, tekst) alleen wat daar ja op krijgt."""
     totaal, vraag = index.collection.count() if ids is None else len(ids), aantal * 10
     while totaal:
         r = index.collection.query(query_embeddings=[vector], n_results=min(vraag, totaal), ids=ids,
                                    include=["documents", "metadatas", "distances"])
         rijen = list(zip(r["ids"][0], r["distances"][0], r["metadatas"][0], r["documents"][0]))
+        if mee:   # voor het ontdubbelen: anders verdringt een geweigerde bron een gelijke die wel mag
+            rijen = [rij for rij in rijen if mee(rij[0].partition("#")[0], rij[3] or "")]
         lijst = [is_literatuurlijst(rij[3] or "") for rij in rijen]
         gewoon, via_lijst = (beste_per_bron([rij for rij, x in zip(rijen, lijst) if x is soort], aantal)
                              for soort in (False, True))
@@ -621,6 +625,248 @@ def zoek(toon, vragen: list[str], aantal: int) -> int:
     return 0
 
 
+# ── Leveren aan de schrijfpijplijn ───────────────────────────────────────────
+# Alles hier weigert bij twijfel: wat niet is vast te stellen, gaat niet mee.
+
+LABELS = {"bibliotheek": "ruwe bron", "wiki": "nagekeken", "onderwerp": "nagekeken", "notitie": "eigen notitie"}
+SLEUTEL = re.compile(r"[A-Z0-9]{8}")
+BLOK_BEGIN, BLOK_EIND = "<!-- vertrouwelijk:begin -->", "<!-- vertrouwelijk:eind -->"
+BLOK_KOP = "uit vertrouwelijke bronnen"
+
+
+def alleen_hier(*modellen: str) -> None:
+    """Weigert een model dat Ollama zelf naar een andere machine doorstuurt."""
+    for model in modellen:
+        verzoek = urllib.request.Request(f"{OLLAMA}/api/show", json.dumps({"model": model}).encode(),
+                                         {"Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(verzoek, timeout=60) as r:
+                info = json.load(r)
+        except (OSError, ValueError):
+            raise Weigering(f"model {model} is niet na te gaan; draait Ollama?") from None
+        if info.get("remote_host") or info.get("remote_model"):
+            raise Weigering(f"model {model} draait niet op deze Mac")
+
+
+def plat(tekst: str) -> str:
+    return " ".join(str(tekst).split()).casefold()
+
+
+def zotero_verbinding(lezer):
+    """De stand van dit moment; Zotero bewaart de nieuwste wijzigingen in een apart bestand (-wal)."""
+    con = lezer._get_connection()
+    wal = Path(os.path.realpath(lezer.db_path) + "-wal")
+    if wal.exists() and wal.stat().st_size and lezer._connection_target[0] != "snapshot":
+        raise Weigering("de nieuwste wijzigingen in Zotero zijn niet te lezen; probeer het opnieuw")
+    return con
+
+
+def zotero_stand(con) -> tuple[set[str], set[str]]:
+    """(sleutels die mee mogen, gemarkeerde sleutels). De tag telt voor de hele publicatie, waar hij ook hangt, en ook
+    voor een ander item met dezelfde titel of DOI. De prullenbak doet niet mee."""
+    sleutel = dict(con.execute("SELECT itemID, key FROM items").fetchall())
+    ouder = {}
+    for tabel in ("itemAttachments", "itemNotes", "itemAnnotations"):
+        ouder.update(con.execute(f"SELECT itemID, parentItemID FROM {tabel}").fetchall())
+    merk = wiki_backend.VERTROUWELIJK_TAG
+    tags = [i for i, naam in con.execute("SELECT tagID, name FROM tags").fetchall() if plat(naam) == merk]
+    gemarkeerd = set()
+    for tag in tags:
+        for (item,) in con.execute("SELECT itemID FROM itemTags WHERE tagID = ?", (tag,)).fetchall():
+            while ouder.get(item):   # annotatie, dan bijlage, dan item
+                item = ouder[item]
+            gemarkeerd.add(item)
+    if not gemarkeerd:
+        raise Weigering("geen enkel item draagt de tag vertrouwelijk; dat is niet te geloven, dus er is niets geleverd")
+    velden = [(i, soort, plat(w)) for i, soort, w in con.execute(
+        "SELECT d.itemID, f.fieldName, w.value FROM itemData d JOIN fields f ON f.fieldID = d.fieldID "
+        "JOIN itemDataValues w ON w.valueID = d.valueID WHERE f.fieldName IN ('title', 'DOI')").fetchall()]
+    velden = [(i, soort, re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", w) if soort == "DOI" else w) for i, soort, w in velden]
+    besmet = {(soort, w) for i, soort, w in velden if i in gemarkeerd and w}
+    gemarkeerd |= {i for i, soort, w in velden if (soort, w) in besmet and i not in ouder}
+    weg = {i for (i,) in con.execute("SELECT itemID FROM deletedItems").fetchall()}
+    merk_sleutels = {sleutel[i] for i in gemarkeerd if i in sleutel}
+    return {k for i, k in sleutel.items() if i not in ouder and i not in weg} - merk_sleutels, merk_sleutels
+
+
+def teksten_van(sleutels: set[str]) -> set[str]:
+    """Alle stukken van deze items in de index, om dezelfde tekst onder een andere sleutel te herkennen."""
+    with contextlib.closing(sqlite3.connect(f"{(MAP / 'chroma_db' / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as con:
+        rijen = [i for i, id_ in con.execute("SELECT id, embedding_id FROM embeddings") if id_.partition("#")[0] in sleutels]
+        return {plat(tekst) for i in rijen for (tekst,) in con.execute(
+            "SELECT string_value FROM embedding_metadata WHERE id = ? AND key = 'chroma:document'", (i,)) if tekst}
+
+
+def bronnen_van_synto() -> dict[Path, set[str]]:
+    """Per goedgekeurde begrippagina de sleutels van al haar bronnen; een pagina met een onbekende bron ontbreekt."""
+    vault = paden.VAULT.resolve()
+    db = vault / ".synto" / "state.db"
+    if not db.exists():
+        return {}
+    if any(p.exists() and p.stat().st_size for p in (db.with_name("state.db-journal"), db.with_name("state.db-wal"))):
+        raise Weigering("synto is bezig; probeer het later")
+    try:
+        with contextlib.closing(sqlite3.connect(f"{db.as_uri()}?immutable=1", uri=True)) as con:
+            opvolger = dict(con.execute("SELECT id, merged_into FROM concept_entities WHERE merged_into IS NOT NULL").fetchall())
+            begrippen = con.execute("SELECT entity_id, source_path FROM concepts").fetchall()
+            artikelen = con.execute("SELECT path, entity_id, sources FROM wiki_articles WHERE status = 'published'").fetchall()
+    except sqlite3.Error:
+        raise Weigering("de staat van synto is niet te lezen") from None
+
+    def volg(i):
+        gezien = set()
+        while i in opvolger and i not in gezien:
+            gezien.add(i)
+            i = opvolger[i]
+        return i
+    per_begrip = {}
+    for i, pad in begrippen:
+        per_begrip.setdefault(volg(i), set()).add(pad)
+    uit = {}
+    for pad, i, bronnen in artikelen:
+        try:
+            # Beide: waaruit de pagina is geschreven, en wat synto er nu aan koppelt.
+            alle = {str(b) for b in json.loads(bronnen)} | per_begrip.get(volg(i), set())
+        except (ValueError, TypeError):
+            continue
+        # shortcut: een pagina die ook op een eigen notitie steunt valt weg; verruimen als dat in de praktijk voorkomt.
+        sleutels = [None if b.startswith("raw/notes/") else re.search(r"(?:^|/|__)([A-Z0-9]{8})\.md$", b) for b in alle]
+        if alle and all(sleutels):
+            uit[vault / pad] = {m[1] for m in sleutels}
+    return uit
+
+
+def bronnen_in_kop(tekst: str) -> set[str]:
+    """De lijst onder `bronnen:` in de kop; ValueError als er iets anders dan sleutels in staat."""
+    m = re.match(r"---\n(.*?)\n---(?:\n|\Z)", tekst, re.S)
+    m = m and re.search(r"^bronnen:[ \t]*(\[[^\]]*\]|(?:\n[ \t]*- .*)+)", m[1], re.M)
+    if not m:
+        raise ValueError("geen bronnen in de kop")
+    delen = m[1].strip("[]").split(",") if m[1].startswith("[") else re.findall(r"^[ \t]*- (.*)$", m[1], re.M)
+    sleutels = {d.strip().strip("\"'") for d in delen}
+    if not all(SLEUTEL.fullmatch(s) for s in sleutels):
+        raise ValueError("een bron is geen sleutel")
+    return sleutels
+
+
+def zonder_blok(kop: dict, tekst: str) -> str:
+    """De pagina zonder het blok "Uit vertrouwelijke bronnen"; ValueError als kop en tekst niet kloppen."""
+    veld, begin, eind = kop.get("vertrouwelijk_blok"), tekst.count(BLOK_BEGIN), tekst.count(BLOK_EIND)
+    if veld == "ja" and begin == eind == 1 and tekst.index(BLOK_BEGIN) < tekst.index(BLOK_EIND):
+        tekst = tekst.partition(BLOK_BEGIN)[0] + tekst.partition(BLOK_EIND)[2]
+    elif veld != "nee" or begin or eind:
+        raise ValueError("blok niet vast te stellen")
+    # Een half overgetypte markering of een blok zonder markering.
+    if BLOK_KOP in plat(tekst) or "vertrouwelijk:" in plat(tekst):
+        raise ValueError("resten van het blok")
+    return tekst
+
+
+def schone_paginas(mag: set[str]) -> tuple[dict[str, list], dict[str, int]]:
+    """De pagina's en notities die mee mogen, en per laag hoeveel er wegvielen."""
+    synto, uit, weg = None, {}, {}
+    for laag, bladen in paginas(paden.VAULT).items():
+        uit[laag] = []
+        for pad, titel, tekst in bladen:
+            try:
+                kop, _ = lees_pagina(pad)
+                if laag == "notitie":
+                    # Alleen met de verklaring van promote-to-raw.py (besluit 31 dec 2026).
+                    goed = bool(re.fullmatch(r"\d{4}-\d\d-\d\d", kop.get("niet_vertrouwelijk", ""))) \
+                        and not wiki_backend.bundel_vertrouwelijk(pad)
+                elif laag == "wiki":
+                    synto = bronnen_van_synto() if synto is None else synto
+                    bronnen = synto.get(pad.resolve())
+                    goed = bool(bronnen) and bronnen <= mag
+                else:
+                    tekst = zonder_blok(kop, tekst)
+                    # De kop kan door de motor herschreven zijn, dus ook de links in de tekst tellen.
+                    bronnen = bronnen_in_kop(pad.read_text(encoding="utf-8")) \
+                        | set(re.findall(r"zotero://select/library/items/([A-Z0-9]{8})", tekst))
+                    goed = bronnen <= mag
+            except (OSError, ValueError):
+                goed = False
+            if goed:
+                uit[laag].append((pad, titel, tekst))
+        weg[laag] = len(bladen) - len(uit[laag])
+    return uit, weg
+
+
+def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
+    """Per vraag de best passende fragmenten per laag, in een bestand dat alleen de gebruiker kan lezen. Losse bijlagen
+    en treffers in een literatuurlijst doen niet mee. Raakt uitslag.html niet."""
+    instellingen()
+    if not (MAP / "chroma_db").is_dir():
+        raise Weigering("er is nog geen index; start eerst 'bijwerken'")
+    from zotero_mcp.local_db import LocalZoteroReader
+    from zotero_mcp.semantic_search import split_into_passages
+    alleen_hier(MODEL, VERTALER)
+    lezer = LocalZoteroReader()
+    try:
+        mag, gemarkeerd = zotero_stand(zotero_verbinding(lezer))
+    finally:
+        lezer.close()
+    verboden = teksten_van(gemarkeerd)
+    bladen, weg = schone_paginas(mag)
+
+    rijen = []   # per vraag: vraag, vertaling, auteurs, varianten
+    for vraag in vragen:
+        kaal, auteurs = zonder_auteur(vraag)
+        if not kaal:
+            raise Weigering("een vraag bestaat alleen uit een auteur")
+        try:
+            vertaling = vertaal(kaal) or None
+        except Exception as fout:   # zoeken gaat door in een taal; de levering meldt het
+            print(f"FOUT vertalen: {type(fout).__name__}")   # logboek
+            vertaling = None
+        rijen.append((vraag, vertaling, auteurs, [kaal] + ([vertaling] if vertaling and vertaling != kaal else [])))
+
+    index = open_index()
+    embed = index.embedding_function
+    platte = [(r, v, exacte_termen(v) or exacte_termen(rijen[r][3][0])) for r in range(len(rijen)) for v in rijen[r][3]]
+    vectoren = [[float(x) for x in embed.embed_query_text(re.sub(r'["“”„]', "", v))] for _, v, _ in platte]
+    treffers = {(r, laag): [] for r in range(len(rijen)) for laag in LABELS}
+    for (r, _, termen), vector in zip(platte, vectoren):
+        auteurs = rijen[r][2]
+        ids = stukken_met(termen, "zotero_library", auteurs) if termen or auteurs else None
+        treffers[r, "bibliotheek"].append(zoek_in_index(index, vector, 2 * aantal, ids,
+                                                        lambda s, tekst: s in mag and plat(tekst) not in verboden)[0])
+    for laag, blad in bladen.items():
+        lijsten = zoek_in_paginas(blad, vectoren, embed, split_into_passages, aantal, [t for _, _, t in platte])
+        for (r, _, _), lijst in zip(platte, lijsten):
+            if not rijen[r][2]:   # met een auteur alleen bibliotheekitems
+                treffers[r, laag].append(lijst)
+
+    uit, tellers = [], dict.fromkeys(LABELS, 0)
+    for r, (vraag, vertaling, _, _) in enumerate(rijen):
+        fragmenten = []
+        for laag, label in LABELS.items():
+            for t in om_en_om(treffers[r, laag], aantal):
+                fragmenten.append({"laag": laag, "label": label, **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
+                tellers[laag] += 1
+        uit.append({"vraag": vraag, "vertaling": vertaling, "fragmenten": fragmenten})
+    # Laatste controle op wat er echt in het bestand komt.
+    if any(f["laag"] == "bibliotheek" and f["sleutel"] not in mag for v in uit for f in v["fragmenten"]):
+        raise Weigering("een fragment hoort bij een bron die niet mee mag; niets geleverd")
+    with os.fdopen(os.open(doel, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        json.dump({"vragen": uit, "weggevallen_paginas": weg, "gemarkeerd": len(gemarkeerd)}, f, ensure_ascii=False)
+    toon(f"vragen {len(uit)}, zonder vertaling {sum(v['vertaling'] is None for v in uit)}, gemarkeerde publicaties {len(gemarkeerd)}")
+    toon("geleverd: " + ", ".join(f"{k} {n}" for k, n in tellers.items()))
+    toon("weggevallen pagina's: " + ", ".join(f"{k} {n}" for k, n in weg.items()))
+    return 0
+
+
+def lees_vragen(pad: Path) -> list[str]:
+    try:
+        vragen = json.loads(pad.read_text(encoding="utf-8"))
+        vragen = [" ".join(v.split()) for v in vragen]
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise Weigering("het bestand met vragen is geen lijst van teksten") from None
+    if not vragen or not all(vragen):
+        raise Weigering("geen vraag gekregen, of een lege")
+    return vragen
+
+
 # ── Start ────────────────────────────────────────────────────────────────────
 
 def main(argv=None) -> int:
@@ -633,8 +879,16 @@ def main(argv=None) -> int:
     z = sub.add_parser("zoek", help="een vraag stellen")
     z.add_argument("--vraag", type=Path, help="bestand met de vraag; zonder dit van de invoer")
     z.add_argument("--aantal", type=int, default=20, help="treffers per laag, van beide talen samen (standaard 20)")
+    s = sub.add_parser("lever", help="fragmenten voor de schrijfpijplijn, zonder vertrouwelijke bronnen")
+    s.add_argument("--vragen", type=Path, required=True, help="JSON-bestand met een lijst vragen")
+    s.add_argument("--uit", type=Path, required=True, help="nieuw bestand voor de fragmenten; mag nog niet bestaan")
+    s.add_argument("--aantal", type=int, default=10, help="fragmenten per vraag en per laag (standaard 10)")
     a = p.parse_args(argv)
     try:
+        if a.opdracht == "lever":
+            vragen = lees_vragen(a.vragen)
+            if a.uit.exists():
+                raise Weigering("het uitvoerbestand bestaat al; niets overschreven")
         if a.opdracht == "zoek":
             getypt = a.vraag is None and sys.stdin.isatty()
             if getypt:
@@ -653,6 +907,8 @@ def main(argv=None) -> int:
                 try:
                     if a.opdracht == "zoek":
                         return zoek(toon, vragen, max(1, a.aantal))
+                    if a.opdracht == "lever":
+                        return lever(toon, vragen, a.uit, max(1, a.aantal))
                     return (omzetten if a.opdracht == "omzetten" else bijwerken)(toon, a.limiet)
                 except Weigering:
                     raise
