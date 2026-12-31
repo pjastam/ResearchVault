@@ -427,7 +427,7 @@ def beste_per_bron(rijen, aantal: int) -> list[dict]:
             gezien.add(doc)
             # Ollama geeft vectoren met lengte 1 en Chroma de gekwadrateerde afstand: 1 - d/2 is dan de cosinus.
             uit[sleutel] = {"sleutel": sleutel, "score": 1 - afstand / 2, "stuk": int(stuk or 0),
-                            "titel": (meta or {}).get("title") or sleutel, "tekst": doc or "",
+                            "titel": (meta or {}).get("title") or sleutel, "auteurs": (meta or {}).get("creators") or "", "tekst": doc or "",
                             "link": f"zotero://select/library/items/{sleutel}"}
     return list(uit.values())[:aantal]
 
@@ -878,7 +878,8 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
         fragmenten = []
         for laag, label in LABELS.items():
             for t in om_en_om(treffers[r, laag], aantal):
-                fragmenten.append({"laag": laag, "label": label, **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
+                fragmenten.append({"laag": laag, "label": label, "auteurs": t.get("auteurs", ""),   # een pagina heeft er geen
+                                   **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
                 tellers[laag] += 1
         uit.append({**kop, "fragmenten": fragmenten})
     # Laatste controle op wat er echt in het bestand komt.

@@ -829,6 +829,11 @@ class Leveren(Basis):
             self.assertIsNone(self.draai()["vragen"][0]["vertaling"])
         self.assertIn("zonder vertaling 1", self.scherm)
 
+    def test_auteurs_gaan_mee_en_een_pagina_heeft_er_geen(self):
+        self.onderwerp("fruit")
+        auteurs = {f["laag"]: f["auteurs"] for f in self.draai()["vragen"][0]["fragmenten"]}
+        self.assertEqual(auteurs, {"bibliotheek": "Jansen, A.", "onderwerp": ""})
+
     def test_nagekeken_vertaling_gaat_voor_en_telt_mee_bij_het_zoeken(self):
         self.item("PEERBRON", "PERENTEKST peer peer")
         with mock.patch.object(zoeklaag, "vertaal", side_effect=lambda v: "fiets " + v) as model:
