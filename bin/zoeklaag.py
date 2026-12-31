@@ -689,12 +689,19 @@ def zotero_stand(con) -> tuple[set[str], set[str]]:
     return {k for i, k in sleutel.items() if i not in ouder and i not in weg} - merk_sleutels, merk_sleutels
 
 
-def teksten_van(sleutels: set[str]) -> set[str]:
-    """Alle stukken van deze items in de index, om dezelfde tekst onder een andere sleutel te herkennen."""
+def met_zelfde_tekst(gemarkeerd: set[str]) -> set[str]:
+    """Alle bronnen in de index die een stuk delen met een gemarkeerd item: hetzelfde document onder een andere sleutel.
+    De hele bron telt, want alleen het gelijke stuk weglaten laat de rest van het document door."""
     with contextlib.closing(sqlite3.connect(f"{(MAP / 'chroma_db' / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as con:
-        rijen = [i for i, id_ in con.execute("SELECT id, embedding_id FROM embeddings") if id_.partition("#")[0] in sleutels]
-        return {plat(tekst) for i in rijen for (tekst,) in con.execute(
-            "SELECT string_value FROM embedding_metadata WHERE id = ? AND key = 'chroma:document'", (i,)) if tekst}
+        per_bron, geheim = {}, set()
+        for id_, tekst in con.execute("SELECT e.embedding_id, m.string_value FROM embeddings e JOIN embedding_metadata m "
+                                      "ON m.id = e.id AND m.key = 'chroma:document' WHERE m.string_value <> ''"):
+            sleutel, afdruk = id_.partition("#")[0], hashlib.sha256(plat(tekst).encode()).digest()
+            if sleutel in gemarkeerd:
+                geheim.add(afdruk)
+            else:
+                per_bron.setdefault(afdruk, set()).add(sleutel)
+        return {s for afdruk in geheim for s in per_bron.get(afdruk, ())}
 
 
 def bronnen_van_synto() -> dict[Path, set[str]]:
@@ -740,8 +747,10 @@ def bronnen_in_kop(tekst: str) -> set[str]:
     """De lijst onder `bronnen:` in de kop; ValueError als er iets anders dan sleutels in staat."""
     m = re.match(r"---\n(.*?)\n---(?:\n|\Z)", tekst, re.S)
     m = m and re.search(r"^bronnen:[ \t]*(\[[^\]]*\]|(?:\n[ \t]*- .*)+)", m[1], re.M)
-    if not m:
-        raise ValueError("geen bronnen in de kop")
+    # Loopt de lijst door op een manier die hier niet gelezen wordt, dan is ze niet volledig bekend.
+    rest = m and m.string[m.end():]
+    if not m or (rest and not re.match(r"\n[^\s#-]", rest)) or len(re.findall(r"^bronnen:", m.string, re.M)) != 1:
+        raise ValueError("geen volledig leesbare bronnen in de kop")
     delen = m[1].strip("[]").split(",") if m[1].startswith("[") else re.findall(r"^[ \t]*- (.*)$", m[1], re.M)
     sleutels = {d.strip().strip("\"'") for d in delen}
     if not all(SLEUTEL.fullmatch(s) for s in sleutels):
@@ -762,6 +771,10 @@ def zonder_blok(kop: dict, tekst: str) -> str:
     return tekst
 
 
+def in_links(tekst: str) -> set[str]:
+    return set(re.findall(r"zotero://select/library/items/([A-Z0-9]{8})", tekst))
+
+
 def schone_paginas(mag: set[str]) -> tuple[dict[str, list], dict[str, int]]:
     """De pagina's en notities die mee mogen, en per laag hoeveel er wegvielen."""
     synto, uit, weg = None, {}, {}
@@ -777,13 +790,12 @@ def schone_paginas(mag: set[str]) -> tuple[dict[str, list], dict[str, int]]:
                 elif laag == "wiki":
                     synto = bronnen_van_synto() if synto is None else synto
                     bronnen = synto.get(pad.resolve())
-                    goed = bool(bronnen) and bronnen <= mag
+                    # Een begrippagina hoort geen blok te hebben; zonder_blok weigert elke rest ervan.
+                    goed = bool(bronnen) and bronnen | in_links(zonder_blok({"vertrouwelijk_blok": "nee"}, tekst)) <= mag
                 else:
                     tekst = zonder_blok(kop, tekst)
                     # De kop kan door de motor herschreven zijn, dus ook de links in de tekst tellen.
-                    bronnen = bronnen_in_kop(pad.read_text(encoding="utf-8")) \
-                        | set(re.findall(r"zotero://select/library/items/([A-Z0-9]{8})", tekst))
-                    goed = bronnen <= mag
+                    goed = bronnen_in_kop(pad.read_text(encoding="utf-8")) | in_links(tekst) <= mag
             except (OSError, ValueError):
                 goed = False
             if goed:
@@ -806,7 +818,8 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
         mag, gemarkeerd = zotero_stand(zotero_verbinding(lezer))
     finally:
         lezer.close()
-    verboden = teksten_van(gemarkeerd)
+    dubbel = met_zelfde_tekst(gemarkeerd) & mag
+    mag -= dubbel
     bladen, weg = schone_paginas(mag)
 
     rijen = []   # per vraag: vraag, vertaling, auteurs, varianten
@@ -830,7 +843,7 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
         auteurs = rijen[r][2]
         ids = stukken_met(termen, "zotero_library", auteurs) if termen or auteurs else None
         treffers[r, "bibliotheek"].append(zoek_in_index(index, vector, 2 * aantal, ids,
-                                                        lambda s, tekst: s in mag and plat(tekst) not in verboden)[0])
+                                                        lambda s, _: s in mag)[0])
     for laag, blad in bladen.items():
         lijsten = zoek_in_paginas(blad, vectoren, embed, split_into_passages, aantal, [t for _, _, t in platte])
         for (r, _, _), lijst in zip(platte, lijsten):
@@ -849,8 +862,9 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
     if any(f["laag"] == "bibliotheek" and f["sleutel"] not in mag for v in uit for f in v["fragmenten"]):
         raise Weigering("een fragment hoort bij een bron die niet mee mag; niets geleverd")
     with os.fdopen(os.open(doel, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"vragen": uit, "weggevallen_paginas": weg, "gemarkeerd": len(gemarkeerd)}, f, ensure_ascii=False)
-    toon(f"vragen {len(uit)}, zonder vertaling {sum(v['vertaling'] is None for v in uit)}, gemarkeerde publicaties {len(gemarkeerd)}")
+        json.dump({"vragen": uit, "weggevallen_paginas": weg, "gemarkeerd": len(gemarkeerd), "zelfde_tekst": len(dubbel)}, f, ensure_ascii=False)
+    toon(f"vragen {len(uit)}, zonder vertaling {sum(v['vertaling'] is None for v in uit)}, gemarkeerde publicaties {len(gemarkeerd)}, "
+         f"ook geweigerd om dezelfde tekst {len(dubbel)}")
     toon("geleverd: " + ", ".join(f"{k} {n}" for k, n in tellers.items()))
     toon("weggevallen pagina's: " + ", ".join(f"{k} {n}" for k, n in weg.items()))
     return 0

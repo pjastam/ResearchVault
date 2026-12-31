@@ -751,6 +751,49 @@ class Leveren(Basis):
             self.draai()
             self.assertEqual("NOTITIEBRON" in self.levering, bool(vlag))
 
+    def test_bronnenlijst_die_niet_helemaal_leesbaar_is_weigert(self):
+        for n, lijst in enumerate(("- SCHOON01\n# opmerking\n- GEHEIM01\n", "- SCHOON01\n\n- GEHEIM01\n", "- SCHOON01\nbronnen:\n- GEHEIM01\n",
+                                   "- SCHOON01\n  GEHEIM01\n")):
+            self.onderwerp(f"half{n}", bronnen=f"bronnen:\n{lijst}")
+        self.onderwerp("heel", bronnen="bronnen:\n  - SCHOON01\nbeweringen: 3\n")
+        self.assertEqual(self.draai()["weggevallen_paginas"]["onderwerp"], 4)
+        self.assertIn("PAGINAHEEL", self.levering)
+
+    def test_bron_die_een_stuk_deelt_met_een_gemarkeerde_valt_helemaal_weg(self):
+        self.item("DUBBEL04", "GEHEIMETEKST over een appel")
+        self.index.upsert_documents(["VERVOLGTEKST appel appel"], [{"title": "x"}], ["DUBBEL04#1"])
+        d = self.draai()
+        self.assertEqual(self.sleutels(d), {"SCHOON01"})
+        self.assertEqual(d["zelfde_tekst"], 1)
+
+    def test_begrippagina_met_link_of_blok_valt_weg(self):
+        bron = (["raw/a__SCHOON01.md"], [])
+        self.synto(goed=bron, link=bron, blok=bron)
+        for naam, extra in (("link", "zotero://select/library/items/GEHEIM01"), ("blok", zoeklaag.BLOK_BEGIN)):
+            pad = self.vault / "wiki" / f"{naam}.md"
+            pad.write_text(pad.read_text() + extra)
+        self.assertEqual(self.draai()["weggevallen_paginas"]["wiki"], 2)
+        self.assertIn("WIKIGOED", self.levering)
+
+    def test_promoten_ziet_de_tag_in_elke_schrijfwijze(self):
+        spec = importlib.util.spec_from_file_location("promoot", BIN / "promote-to-raw.py")
+        promoot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(promoot)
+        bron, doel = self.vault.parent / "idee.md", self.vault / "raw" / "notes" / "idee.md"
+        for tags in ("tags: [Vertrouwelijk]", "tags:\n  - a\n  - Vertrouwelijk", "tags:\n- 'vertrouwelijk'", "tags: a, vertrouwelijk", "tags: vertrouwelijk"):
+            for vlag in ([], ["--niet-vertrouwelijk"]):
+                doel.unlink(missing_ok=True)
+                bron.write_text(f"---\ntitle: x\n{tags}\nupdated: 2026-01-01\n---\nNOTITIEBRON appel\n")
+                with mock.patch.multiple(promoot, VAULT_ROOT=self.vault.parent, RAW_NOTES_DIR=doel.parent), \
+                        mock.patch.object(sys, "argv", ["promote", "--note", str(bron), "--no-ingest", *vlag]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    if vlag:
+                        self.assertRaises(SystemExit, promoot.main)
+                        self.assertFalse(doel.exists())
+                    else:
+                        promoot.main()
+                        self.assertTrue(zoeklaag.wiki_backend.bundel_vertrouwelijk(doel), tags)
+
     def test_meer_vragen_en_mislukte_vertaling(self):
         with mock.patch.object(zoeklaag, "vertaal", side_effect=OSError):
             d = self.draai(["appel", "auteur:Pietersen appel"])

@@ -55,7 +55,12 @@ def parse_source(text: str) -> tuple[dict, str]:
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.DOTALL)
     if m:
         fm, body = m.group(1), m.group(2)
+        in_tags = False
         for line in fm.splitlines():
+            if in_tags and (item := re.match(r"\s*-\s+(.+)$", line)):   # tags onder elkaar in plaats van op een regel
+                meta.setdefault("tags", []).append(item[1].strip().strip('"').strip("'"))
+                continue
+            in_tags = line.strip() == "tags:"
             if ":" not in line:
                 continue
             key, _, val = line.partition(":")
@@ -109,6 +114,9 @@ def main() -> None:
     if args.tags:
         tags += [t.strip() for t in args.tags.split(",") if t.strip()]
     tags = list(dict.fromkeys(tags))  # dedup, orde behouden
+
+    if args.niet_vertrouwelijk and any(t.strip().casefold() == wiki_backend.VERTROUWELIJK_TAG for t in tags):
+        _error("de notitie draagt de tag vertrouwelijk; dat botst met --niet-vertrouwelijk")
 
     # ── Gecontroleerde frontmatter opbouwen ─────────────────────────────────────
     lines = ["---",
