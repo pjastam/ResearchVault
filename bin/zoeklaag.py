@@ -825,7 +825,7 @@ def schone_paginas(mag: set[str]) -> tuple[dict[str, list], dict[str, int]]:
     return uit, weg
 
 
-def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
+def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
     """Per vraag de best passende fragmenten per laag, in een bestand dat alleen de gebruiker kan lezen. Losse bijlagen
     en treffers in een literatuurlijst doen niet mee. Raakt uitslag.html niet."""
     instellingen()
@@ -843,44 +843,44 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
     mag -= dubbel
     bladen, weg = schone_paginas(mag)
 
-    rijen = []   # per vraag: vraag, vertaling, auteurs, varianten
-    for vraag in vragen:
+    rijen = []   # per vraag: wat erover in de levering komt, auteurs, varianten
+    for vraag, eigen in vragen:
         kaal, auteurs = zonder_auteur(vraag)
         if not kaal:
             raise Weigering("een vraag bestaat alleen uit een auteur")
         try:
-            vertaling = vertaal(kaal)
+            vertaling = zonder_auteur(eigen)[0] or vertaal(kaal)   # wat de gebruiker nakeek gaat voor
             if not vertaling or plat(vertaling) == plat(kaal):   # onvertaald terug is geen vertaling
                 vertaling = None
         except Exception as fout:   # zoeken gaat door in een taal; de levering meldt het
             print(f"FOUT vertalen: {type(fout).__name__}")   # logboek
             vertaling = None
-        rijen.append((vraag, vertaling, auteurs, [kaal] + ([vertaling] if vertaling else [])))
+        rijen.append(({"vraag": vraag, "vertaling": vertaling, "nagekeken": bool(vertaling and eigen)}, auteurs, [kaal] + ([vertaling] if vertaling else [])))
 
     index = open_index()
     embed = index.embedding_function
-    platte = [(r, v, exacte_termen(v) or exacte_termen(rijen[r][3][0])) for r in range(len(rijen)) for v in rijen[r][3]]
+    platte = [(r, v, exacte_termen(v) or exacte_termen(rijen[r][2][0])) for r in range(len(rijen)) for v in rijen[r][2]]
     vectoren = [[float(x) for x in embed.embed_query_text(re.sub(r'["“”„]', "", v))] for _, v, _ in platte]
     treffers = {(r, laag): [] for r in range(len(rijen)) for laag in LABELS}
     for (r, _, termen), vector in zip(platte, vectoren):
-        auteurs = rijen[r][2]
+        auteurs = rijen[r][1]
         ids = stukken_met(termen, "zotero_library", auteurs) if termen or auteurs else None
         treffers[r, "bibliotheek"].append(zoek_in_index(index, vector, 2 * aantal, ids,
                                                         lambda s, _: s in mag)[0])
     for laag, blad in bladen.items():
         lijsten = zoek_in_paginas(blad, vectoren, embed, split_into_passages, aantal, [t for _, _, t in platte])
         for (r, _, _), lijst in zip(platte, lijsten):
-            if not rijen[r][2]:   # met een auteur alleen bibliotheekitems
+            if not rijen[r][1]:   # met een auteur alleen bibliotheekitems
                 treffers[r, laag].append(lijst)
 
     uit, tellers = [], dict.fromkeys(LABELS, 0)
-    for r, (vraag, vertaling, _, _) in enumerate(rijen):
+    for r, (kop, _, _) in enumerate(rijen):
         fragmenten = []
         for laag, label in LABELS.items():
             for t in om_en_om(treffers[r, laag], aantal):
                 fragmenten.append({"laag": laag, "label": label, **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
                 tellers[laag] += 1
-        uit.append({"vraag": vraag, "vertaling": vertaling, "fragmenten": fragmenten})
+        uit.append({**kop, "fragmenten": fragmenten})
     # Laatste controle op wat er echt in het bestand komt.
     if any(f["laag"] == "bibliotheek" and f["sleutel"] not in mag for v in uit for f in v["fragmenten"]):
         raise Weigering("een fragment hoort bij een bron die niet mee mag; niets geleverd")
@@ -893,13 +893,17 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
     return 0
 
 
-def lees_vragen(pad: Path) -> list[str]:
+def lees_vragen(pad: Path) -> list[tuple[str, str]]:
+    """(vraag, nagekeken vertaling of leeg); een vraag is een tekst, of {"vraag": ..., "vertaling": ...}."""
     try:
         vragen = json.loads(pad.read_text(encoding="utf-8"))
-        vragen = [" ".join(v.split()) for v in vragen]
-    except (OSError, ValueError, TypeError, AttributeError):
-        raise Weigering("het bestand met vragen is geen lijst van teksten") from None
-    if not vragen or not all(vragen):
+        if not isinstance(vragen, list):
+            raise ValueError
+        vragen = [v if isinstance(v, dict) else {"vraag": v} for v in vragen]
+        vragen = [(" ".join(v["vraag"].split()), " ".join((v.get("vertaling") or "").split())) for v in vragen]
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        raise Weigering("het bestand met vragen heeft niet de goede vorm") from None
+    if not vragen or not all(v for v, _ in vragen):
         raise Weigering("geen vraag gekregen, of een lege")
     return vragen
 
@@ -917,7 +921,7 @@ def main(argv=None) -> int:
     z.add_argument("--vraag", type=Path, help="bestand met de vraag; zonder dit van de invoer")
     z.add_argument("--aantal", type=int, default=20, help="treffers per laag, van beide talen samen (standaard 20)")
     s = sub.add_parser("lever", help="fragmenten voor de schrijfpijplijn, zonder vertrouwelijke bronnen")
-    s.add_argument("--vragen", type=Path, required=True, help="JSON-bestand met een lijst vragen")
+    s.add_argument("--vragen", type=Path, required=True, help="JSON-bestand: een lijst vragen, elk met of zonder nagekeken vertaling")
     s.add_argument("--uit", type=Path, required=True, help="nieuw bestand voor de fragmenten; mag nog niet bestaan")
     s.add_argument("--aantal", type=int, default=10, help="fragmenten per vraag en per laag (standaard 10)")
     a = p.parse_args(argv)

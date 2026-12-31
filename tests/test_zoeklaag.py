@@ -829,6 +829,23 @@ class Leveren(Basis):
             self.assertIsNone(self.draai()["vragen"][0]["vertaling"])
         self.assertIn("zonder vertaling 1", self.scherm)
 
+    def test_nagekeken_vertaling_gaat_voor_en_telt_mee_bij_het_zoeken(self):
+        self.item("PEERBRON", "PERENTEKST peer peer")
+        with mock.patch.object(zoeklaag, "vertaal", side_effect=lambda v: "fiets " + v) as model:
+            d = self.draai([{"vraag": "iets", "vertaling": "peer  auteur:Jansen"}, {"vraag": "appel", "vertaling": ""}, "appel"], aantal=1)
+        self.assertEqual([v["vertaling"] for v in d["vragen"]], ["peer", "fiets appel", "fiets appel"])
+        self.assertEqual([v["nagekeken"] for v in d["vragen"]], [True, False, False])
+        self.assertEqual(model.call_count, 2)
+        with mock.patch.object(zoeklaag, "vertaal", side_effect=AssertionError):
+            d = self.draai([{"vraag": "peer", "vertaling": "peer peer"}], aantal=1)
+        self.assertEqual(self.sleutels(d), {"PEERBRON"})
+
+    def test_vragen_in_een_verkeerde_vorm_weigeren(self):
+        for inhoud in ([], [""], [{"vertaling": "x"}], [3], {"vraag": "x"}, [{"vraag": "x", "vertaling": 3}]):
+            pad = self.vault.parent / "v.json"
+            pad.write_text(json.dumps(inhoud))
+            self.assertRaises(zoeklaag.Weigering, zoeklaag.lees_vragen, pad)
+
     def test_bestaand_uitvoerbestand_blijft_staan(self):
         doel = self.vault.parent / "uit.json"
         doel.write_text("van gisteren")
