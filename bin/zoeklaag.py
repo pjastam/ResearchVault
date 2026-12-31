@@ -3,6 +3,7 @@
 zoeklaag.py — zoeken over de hele Zotero-bibliotheek en de wiki, volledig lokaal
 ================================================================================
     zoeklaag.py bijwerken [--limiet N]      index bouwen of bijwerken
+    zoeklaag.py omzetten [--limiet N]       pdf's opnieuw lezen waarvan de lijst een andere tekst vraagt
     zoeklaag.py zoek [--vraag BESTAND]      vraag uit een bestand, anders van de invoer
 
 Wie zijn vraag typt, krijgt een lokale vertaling (Nederlands <-> Engels) om na te kijken en zoekt in beide
@@ -70,6 +71,8 @@ STUK         = 1500        # tekens per stuk; ook de maat van zotero-mcp
 OVERLAP      = 200
 GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
 LOS          = "losse_bijlagen"
+OORDELEN     = "leesvolgorde.json"   # in MAP: {sleutel van de bijlage: "zotero" of een ander oordeel}
+VIA_LIJST    = "zotero-lijst"        # herkomst van tekst die om die lijst uit Zotero komt
 OP_BETEKENIS = 10          # treffers per laag waarvan het model de getoonde zinnen kiest; kost rekentijd
 # shortcut: rust op tien vragen (28 dec 2026): zonder antwoord 0,51 en 0,65, afkorting met antwoord 0,52. Alleen een
 # waarschuwing, geen filter; bijstellen als hij in het gebruik te vaak of te weinig verschijnt.
@@ -162,7 +165,64 @@ def lees_bijlage(pad: Path, soort: str | None) -> str:
     return doc.text if doc else ""
 
 
-def werk_los_bij(lezer, index, splits, limiet=None) -> dict:
+def liever_zotero() -> set[str]:
+    """Bijlagen waarvan Zotero's tekst beter doorloopt dan die van zotero-mcp, zoals een pdf in kolommen."""
+    try:
+        oordelen = json.loads((MAP / OORDELEN).read_text(encoding="utf-8"))
+        return {sleutel for sleutel, oordeel in oordelen.items() if oordeel == "zotero"}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, AttributeError):
+        raise Weigering(f"{OORDELEN} is onleesbaar; niets bijgewerkt") from None
+
+
+@contextlib.contextmanager
+def tekst_volgens_lijst(klasse, lijst: set[str]):
+    """Laat zotero-mcp voor de bijlagen op de lijst Zotero's eigen tekst nemen; al het andere leest het zelf."""
+    if not lijst:
+        yield
+        return
+    # shortcut: grijpt in op een intern onderdeel van zotero-mcp (0.15.2); verandert dat, dan meldt `omzetten` 0 omgezet.
+    eigen = klasse._extract_fulltext_for_item
+
+    def lees(zelf, item_id, item_key=None):
+        gekozen = zelf._resolve_extraction_target(item_id)
+        tekst = zelf._read_zotero_ft_cache(gekozen[1]) if gekozen and gekozen[1] in lijst else None
+        return (tekst, VIA_LIJST) if tekst and tekst.strip() else eigen(zelf, item_id, item_key)
+
+    klasse._extract_fulltext_for_item = lees
+    try:
+        yield
+    finally:
+        klasse._extract_fulltext_for_item = eigen
+
+
+def om_te_zetten(index, los, lijst: set[str]) -> tuple[list[tuple[str, str]], int]:
+    """(laag, sleutel) van elke bron waarvan de herkomst niet bij de lijst past, en hoeveel er al via de lijst gelezen zijn."""
+    nodig, klaar = [], 0
+    for laag, verzameling, veld in (("bibliotheek", index, "fulltext_source"), ("los", los, "tekstbron")):
+        for m in verzameling.collection.get(where={"chunk_index": 0}, include=["metadatas"])["metadatas"]:
+            sleutel = m["parent_item_key"]
+            via = m.get(veld) == VIA_LIJST
+            klaar += via
+            if laag == "bibliotheek" and not via and m.get(veld) != "pdf":
+                continue
+            bijlagen = (m.get("attachment_keys") or "").split(",") if laag == "bibliotheek" else [sleutel]
+            if via == lijst.isdisjoint(bijlagen):
+                nodig.append((laag, sleutel))
+    return sorted(nodig), klaar
+
+
+def vraag_opnieuw(index, sleutel: str) -> None:
+    """Laat zotero-mcp dit item opnieuw lezen. De oude stukken blijven vindbaar tot de nieuwe er staan."""
+    ids = index.collection.get(where={"parent_item_key": sleutel}, include=[])["ids"]
+    # Zotero's tekst heeft geen bladzijden; zonder dit houdt een vervangen stuk het nummer van het oude.
+    index.collection.update(ids=ids, metadatas=[{"page": None, "section": None} for _ in ids])
+    # Een andere stand van de bijlagen is voor zotero-mcp de reden om opnieuw te lezen; daarna staat de echte er weer.
+    index.collection.update(ids=[f"{sleutel}#0"], metadatas=[{"attachment_keys": "opnieuw lezen"}])
+
+
+def werk_los_bij(lezer, index, splits, limiet=None, lijst=frozenset(), opnieuw=frozenset()) -> dict:
     """Losse bijlagen gelijktrekken met Zotero: nieuw en gewijzigd erin, verdwenen eruit."""
     telling = {"gevonden": 0, "bijgewerkt": 0, "ongewijzigd": 0, "zonder tekst": 0, "verwijderd": 0, "fouten": 0}
     rijen = lezer._get_connection().execute(LOSSE_BIJLAGEN).fetchall()
@@ -185,15 +245,19 @@ def werk_los_bij(lezer, index, splits, limiet=None) -> dict:
                 continue
             stand = pad.stat()
             vingerafdruk = f"{stand.st_size}-{stand.st_mtime_ns}"
-            if bekend.get(sleutel) == vingerafdruk:
+            if bekend.get(sleutel) == vingerafdruk and sleutel not in opnieuw:
                 telling["ongewijzigd"] += 1
                 continue
-            tekst = lees_bijlage(pad, rij["soort"]) or lezer._read_zotero_ft_cache(sleutel) or ""
+            tekst = (lezer._read_zotero_ft_cache(sleutel) or "") if sleutel in lijst else ""
+            herkomst = VIA_LIJST if tekst.strip() else "gewoon"
+            if herkomst != VIA_LIJST:
+                tekst = lees_bijlage(pad, rij["soort"]) or lezer._read_zotero_ft_cache(sleutel) or ""
             if not tekst.strip():
                 telling["zonder tekst"] += 1
                 continue
             stukken = [s[0] for s in splits(f"{pad.stem}\n\n{tekst}", STUK, OVERLAP, GEEN_GRENS)]
-            basis = {"parent_item_key": sleutel, "title": pad.name, "vingerafdruk": vingerafdruk}
+            basis = {"parent_item_key": sleutel, "title": pad.name, "vingerafdruk": vingerafdruk,
+                     "tekstbron": herkomst}
             # Stuk 0 draagt het bewijs dat de bijlage af is, dus dat gaat als laatste.
             for begin in reversed(range(0, len(stukken), PER_AANROEP)):
                 deel = stukken[begin:begin + PER_AANROEP]
@@ -207,8 +271,9 @@ def werk_los_bij(lezer, index, splits, limiet=None) -> dict:
     return telling
 
 
-def bijwerken(toon, limiet=None) -> int:
+def bijwerken(toon, limiet=None, opnieuw=frozenset()) -> int:
     config = str(instellingen())
+    lijst = liever_zotero()
     from zotero_mcp.cli import setup_zotero_environment
     from zotero_mcp.local_db import LocalZoteroReader
     from zotero_mcp.semantic_search import create_semantic_search, split_into_passages
@@ -217,7 +282,8 @@ def bijwerken(toon, limiet=None) -> int:
     setup_zotero_environment()
     if not is_local_mode():
         raise Weigering("zotero-mcp staat niet op lokaal (ZOTERO_LOCAL); niets geopend")
-    uit = create_semantic_search(config).update_database(extract_fulltext=True, limit=limiet)
+    with tekst_volgens_lijst(LocalZoteroReader, lijst):
+        uit = create_semantic_search(config).update_database(extract_fulltext=True, limit=limiet)
     toon("bibliotheek: " + ", ".join(f"{naam} {uit.get(veld, 0)}" for naam, veld in (
         ("bekeken", "total_items"), ("nieuw", "added_items"), ("bijgewerkt", "updated_items"),
         ("overgeslagen", "skipped_items"), ("verwijderd", "deleted_items"), ("fouten", "errors"))))
@@ -231,11 +297,31 @@ def bijwerken(toon, limiet=None) -> int:
 
     lezer = LocalZoteroReader()
     try:
-        los = werk_los_bij(lezer, open_index(LOS), split_into_passages, limiet)
+        los = werk_los_bij(lezer, open_index(LOS), split_into_passages, limiet, lijst, opnieuw)
     finally:
         lezer.close()
     toon("los: " + ", ".join(f"{k} {v}" for k, v in los.items()))
     return 1 if mis or los["fouten"] else 0
+
+
+def omzetten(toon, limiet=None) -> int:
+    """Maakt de index gelijk aan de lijst, in beide richtingen: een sleutel van de lijst halen draait haar omzetting terug."""
+    instellingen()
+    lijst = liever_zotero()
+    index, los = open_index(), open_index(LOS)
+    nodig, klaar = om_te_zetten(index, los, lijst)
+    ronde = nodig[:limiet]
+    toon(f"op de lijst {len(lijst)}, al via de lijst gelezen {klaar}, om te zetten {len(nodig)}, in deze ronde {len(ronde)}")
+    if not ronde:
+        return 0
+    for laag, sleutel in ronde:
+        if laag == "bibliotheek":
+            vraag_opnieuw(index, sleutel)
+    code = bijwerken(toon, opnieuw={s for laag, s in ronde if laag == "los"})
+    rest = set(om_te_zetten(open_index(), open_index(LOS), lijst)[0])
+    mislukt = [s for bron in ronde if bron in rest for s in bron[1:]]
+    toon(f"omgezet {len(ronde) - len(mislukt)} van {len(ronde)}" + (f"; niet gelukt: {', '.join(mislukt)}" if mislukt else ""))
+    return 1 if code or mislukt else 0
 
 
 # ── Zoeken ───────────────────────────────────────────────────────────────────
@@ -542,6 +628,8 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="opdracht", required=True)
     b = sub.add_parser("bijwerken", help="index bouwen of bijwerken")
     b.add_argument("--limiet", type=int, help="alleen de eerste N items en N losse bijlagen (proef)")
+    o = sub.add_parser("omzetten", help="pdf's opnieuw lezen volgens de lijst leesvolgorde.json")
+    o.add_argument("--limiet", type=int, help="alleen de eerste N bronnen (proef)")
     z = sub.add_parser("zoek", help="een vraag stellen")
     z.add_argument("--vraag", type=Path, help="bestand met de vraag; zonder dit van de invoer")
     z.add_argument("--aantal", type=int, default=20, help="treffers per laag, van beide talen samen (standaard 20)")
@@ -563,7 +651,9 @@ def main(argv=None) -> int:
                 raise Weigering("de zoeklaag is al bezig") from None
             with alles_naar_logboek() as toon:
                 try:
-                    return zoek(toon, vragen, max(1, a.aantal)) if a.opdracht == "zoek" else bijwerken(toon, a.limiet)
+                    if a.opdracht == "zoek":
+                        return zoek(toon, vragen, max(1, a.aantal))
+                    return (omzetten if a.opdracht == "omzetten" else bijwerken)(toon, a.limiet)
                 except Weigering:
                     raise
                 except Exception:

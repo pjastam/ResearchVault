@@ -398,6 +398,11 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
 - A changed title or abstract is picked up only by a full rebuild: delete `vault/.zoeklaag/` and
   run `bijwerken` again.
 - Scans without a text layer and most loose Word files are not searchable.
+- zotero-mcp can read a PDF in the wrong order, for example across two columns. For such a file you can use
+  Zotero's own text: put its attachment key in `vault/.zoeklaag/leesvolgorde.json` as `{"ATTACHKEY": "zotero"}` and
+  run `zoeklaag.py omzetten` (`--limiet N` for a trial). Any other value leaves the file as it is. The choice is kept by
+  later updates; remove the key and run `omzetten` again to undo it. Zotero's text has no page numbers, and tables
+  become loose words. After an update of zotero-mcp, run `tests/test_zoeklaag.py` with its Python: it checks the internals this relies on.
 - `gestopt: instellingen wijken af` means that `config.json` in that folder was changed. The script
   refuses, because zotero-mcp could otherwise open and wipe the index used for scoring.
 

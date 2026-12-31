@@ -279,6 +279,132 @@ class EchteIndex(Basis):
         self.assertEqual((t["bijgewerkt"], t["verwijderd"]), (1, 1))
         self.assertEqual(zoeklaag.open_index(zoeklaag.LOS).collection.get()["ids"], ["AAAA1111#0"])
 
+    def lijst(self, **oordelen):
+        (zoeklaag.MAP / zoeklaag.OORDELEN).write_text(json.dumps(oordelen))
+
+    def test_lijst_onleesbaar_weigert_en_ontbrekend_is_leeg(self):
+        self.assertEqual(zoeklaag.liever_zotero(), set())
+        self.lijst(AAAA1111="zotero", BBBB2222="blijft")
+        self.assertEqual(zoeklaag.liever_zotero(), {"AAAA1111"})
+        for inhoud in ("{", "[]"):
+            (zoeklaag.MAP / zoeklaag.OORDELEN).write_text(inhoud)
+            with self.assertRaises(zoeklaag.Weigering):
+                zoeklaag.liever_zotero()
+
+    def omgeving(self, zotero):
+        """Echte zotero-mcp op een echte (verzonnen) Zotero-database is te veel; dit bootst alleen de keuze per item na."""
+        import zotero_mcp.cli
+        import zotero_mcp.local_db
+        import zotero_mcp.semantic_search as sem
+        import zotero_mcp.utils
+        self.gelezen = []
+        toets = self
+
+        class Lezer:
+            _get_connection = staticmethod(lambda: toets.db)
+            _read_zotero_ft_cache = staticmethod(zotero.get)
+            _resolve_attachment_path = staticmethod(lambda s, p: toets.bestanden / p)
+            _resolve_extraction_target = staticmethod(lambda i: (Path("x.pdf"), f"PDF{i}"))
+            _extract_fulltext_for_item = lambda zelf, i, k=None: ("peer " * 900, "pdf")  # noqa: E731
+            close = staticmethod(lambda: None)
+
+        def update_database(**_):
+            index, lezer = zoeklaag.open_index(), Lezer()
+            for i, sleutel in enumerate(("ITEM0000", "ITEM1111")):
+                nu = index.get_document_metadata(sleutel)
+                if nu and nu["attachment_keys"] == f"PDF{i}":     # dezelfde voorwaarde als in zotero-mcp
+                    continue
+                toets.gelezen.append(sleutel)
+                tekst, bron = lezer._extract_fulltext_for_item(i, sleutel)
+                delen = [s[0] for s in sem.split_into_passages(tekst, 1500, 200, 99)]
+                index.upsert_documents(delen, [
+                    {"parent_item_key": sleutel, "chunk_index": n, "attachment_keys": f"PDF{i}", "fulltext_source": bron,
+                     **({"page": 1} if bron == "pdf" else {})} for n in range(len(delen))],
+                    [f"{sleutel}#{n}" for n in range(len(delen))])
+                index.prune_item_chunks(sleutel, len(delen))
+            return {}
+
+        for doel, naam, waarde in ((zotero_mcp.local_db, "LocalZoteroReader", Lezer),
+                                   (zotero_mcp.cli, "setup_zotero_environment", lambda: None),
+                                   (zotero_mcp.utils, "is_local_mode", lambda: True),
+                                   (sem, "create_semantic_search", lambda _: SimpleNamespace(update_database=update_database))):
+            p = mock.patch.object(doel, naam, waarde)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def draai(self, *opdracht):
+        uit = io.StringIO()
+        regels = []
+        with contextlib.redirect_stdout(uit):
+            code = getattr(zoeklaag, opdracht[0])(regels.append, *opdracht[1:])
+        return code, "\n".join(regels)
+
+    def stand(self):
+        uit = {}
+        for naam, veld in (("zotero_library", "fulltext_source"), (zoeklaag.LOS, "tekstbron")):
+            r = zoeklaag.open_index(naam).collection.get(include=["metadatas", "documents"])
+            for id_, m, tekst in zip(r["ids"], r["metadatas"], r["documents"]):
+                uit[id_] = (m[veld], m.get("page"), "appel" in tekst)
+        return uit
+
+    def test_omzetten_alleen_van_de_lijst_blijft_staan_en_is_terug_te_draaien(self):
+        self.omgeving({"PDF0": "appel " * 100, "PDF1": "appel", "AAAA1111": "appel", "BBBB2222": "appel"})
+        self.bijlage(1, "AAAA1111", "a.txt", "peer " * 900)
+        self.bijlage(2, "BBBB2222", "b.txt", "peer")
+        self.assertEqual(self.draai("bijwerken")[0], 0)
+        voor = self.stand()
+        self.assertEqual({v[0] for v in voor.values()}, {"pdf", "gewoon"})
+        self.assertGreater(len(voor), 4)
+
+        self.lijst(PDF0="zotero", PDF1="blijft", AAAA1111="zotero")
+        self.gelezen.clear()
+        self.draai("bijwerken")                       # de batch zet uit zichzelf niets om
+        self.assertEqual((self.gelezen, self.stand()), ([], voor))
+
+        code, scherm = self.draai("omzetten", 1)
+        self.assertEqual((code, self.gelezen), (0, ["ITEM0000"]))
+        self.assertIn("om te zetten 2, in deze ronde 1", scherm)
+        code, scherm = self.draai("omzetten")
+        self.assertIn("omgezet 1 van 1", scherm)
+        na = self.stand()
+        self.assertEqual({k: v for k, v in na.items() if v[2]},
+                         {"ITEM0000#0": ("zotero-lijst", None, True), "AAAA1111#0": ("zotero-lijst", None, True)})
+        self.assertEqual(na["BBBB2222#0"], voor["BBBB2222#0"])
+        self.assertFalse({"ITEM0000#1", "AAAA1111#1"} & set(na))
+
+        self.gelezen.clear()
+        self.draai("bijwerken")
+        self.assertEqual((self.gelezen, self.stand()), ([], na))
+        self.assertIn("om te zetten 0", self.draai("omzetten")[1])
+
+        self.lijst()
+        self.assertEqual(self.draai("omzetten")[0], 0)
+        self.assertEqual(self.stand(), voor)
+
+    def test_zonder_tekst_bij_zotero_blijft_de_eigen_tekst_en_wordt_dat_gemeld(self):
+        self.omgeving({})
+        self.draai("bijwerken")
+        voor = self.stand()
+        self.lijst(PDF0="zotero")
+        code, scherm = self.draai("omzetten")
+        self.assertEqual((code, self.stand()), (1, voor))
+        self.assertIn("omgezet 0 van 1; niet gelukt: ITEM0000", scherm)
+
+    def test_de_onderdelen_van_zotero_mcp_waarop_het_omzetten_leunt(self):
+        import inspect
+        from zotero_mcp import semantic_search
+        from zotero_mcp.local_db import LocalZoteroReader
+        self.assertEqual(list(inspect.signature(LocalZoteroReader._extract_fulltext_for_item).parameters),
+                         ["self", "item_id", "item_key"])
+        for naam in ("_resolve_extraction_target", "_read_zotero_ft_cache"):
+            self.assertTrue(callable(getattr(LocalZoteroReader, naam)))
+        self.assertIn("self._extract_fulltext_for_item(", inspect.getsource(LocalZoteroReader.extract_fulltext_for_items))
+        self.assertIn('existing_metadata.get("attachment_keys") != att_keys', inspect.getsource(semantic_search))
+        with zoeklaag.tekst_volgens_lijst(LocalZoteroReader, {"A"}):
+            lezer = SimpleNamespace(_resolve_extraction_target=lambda i: (Path("x"), "A"), _read_zotero_ft_cache=lambda s: "tekst")
+            self.assertEqual(LocalZoteroReader._extract_fulltext_for_item(lezer, 1), ("tekst", zoeklaag.VIA_LIJST))
+        self.assertEqual(LocalZoteroReader._extract_fulltext_for_item.__name__, "_extract_fulltext_for_item")
+
     def test_plaatje_en_word_bestand_worden_niet_als_tekst_gelezen(self):
         self.bijlage(1, "AAAA1111", "a.png", "ruis", soort="image/png")
         self.bijlage(2, "BBBB2222", "b.docx", "ruis",
