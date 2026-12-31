@@ -158,6 +158,30 @@ class BeideTalen(unittest.TestCase):
         self.assertIn("risicoverevening = risk equalization\n", opdracht)
         self.assertTrue(opdracht.endswith("mijn vraag"))
 
+    def test_taal_op_gewone_woorden(self):
+        for vraag, verwacht in (("Wat is het effect van de appel op de fiets?", "nl"), ("What does the abbreviation ABC mean?", "en"),
+                                ("What solution does Van der Peer propose for the apple?", "en"), ("appel", None),
+                                ("Is de risk adjuster nodig?", "nl"), ("How does risk equalization work in the Netherlands?", "en")):
+            self.assertEqual(zoeklaag.taal(vraag), verwacht, vraag)
+        self.assertFalse(zoeklaag.TAALWOORDEN["nl"] & zoeklaag.TAALWOORDEN["en"])
+
+    def test_vertaalopdracht_noemt_een_richting_en_draait_de_vaktermen_mee(self):
+        opdrachten = []
+
+        def open_(verzoek, timeout):
+            opdrachten.append(json.loads(verzoek.data)["prompt"])
+            return io.BytesIO(b'{"response": "x"}')
+        with mock.patch.object(zoeklaag.urllib.request, "build_opener", return_value=SimpleNamespace(open=open_)):
+            for vraag in ("Wat is de appel?", "What is the apple?", "appel"):
+                zoeklaag.vertaal(vraag)
+        nl, en, onbekend = opdrachten
+        self.assertIn("van het Nederlands naar het Engels.", nl)
+        self.assertIn("risicoverevening = risk equalization\n", nl)
+        self.assertIn("van het Engels naar het Nederlands.", en)
+        self.assertNotIn("van het Nederlands naar het Engels", en)
+        self.assertIn("risk equalization = risicoverevening\n", en)
+        self.assertIn(", of van het Engels naar het Nederlands.", onbekend)
+
     def test_vertaling_nagekeken_leeg_of_mislukt(self):
         for uitkomst, antwoord, verwacht in ((["question"], "better question", ["vraag", "better question"]),
                                              (["question"], "", ["vraag"]),
@@ -801,6 +825,9 @@ class Leveren(Basis):
             d = self.draai(["appel", "auteur:Pietersen appel"])
         self.assertEqual([(len(v["fragmenten"]), v["vertaling"]) for v in d["vragen"]], [(1, None), (0, None)])
         self.assertIn("zonder vertaling 2", self.scherm)
+        with mock.patch.object(zoeklaag, "vertaal", lambda v: v.upper()):   # onvertaald terug
+            self.assertIsNone(self.draai()["vragen"][0]["vertaling"])
+        self.assertIn("zonder vertaling 1", self.scherm)
 
     def test_bestaand_uitvoerbestand_blijft_staan(self):
         doel = self.vault.parent / "uit.json"

@@ -328,11 +328,32 @@ def omzetten(toon, limiet=None) -> int:
 
 # ── Zoeken ───────────────────────────────────────────────────────────────────
 
+# Alleen woorden die in de andere taal niet voorkomen; dus geen "is", "in", "of", "was" of "over".
+TAALWOORDEN = {
+    "nl": set("de het een en van voor op te dat die wat welke hoe waarom wie wanneer zijn wordt worden niet ook bij naar uit door met "
+              "aan er kan moet tussen zorg".split()),
+    "en": set("the a an and to for on that which what how why who when are be does do did not also with by from at it can should "
+              "between their this these has have".split())}
+
+
+def taal(vraag: str) -> str | None:
+    """'nl' of 'en', op gewone woorden; None als dat gelijk opgaat."""
+    woorden = re.findall(r"\w+", vraag.lower())
+    nl, en = (sum(w in TAALWOORDEN[t] for w in woorden) for t in ("nl", "en"))
+    return None if nl == en else "nl" if nl > en else "en"
+
+
 def vertaal(vraag: str) -> str:
     """De vraag in de andere taal, op een regel."""
-    opdracht = ("Vertaal de vraag hieronder: van het Nederlands naar het Engels, of van het Engels naar het Nederlands. "
+    # De richting staat vast: moet het model haar raden, dan geeft het een Engelse vraag onvertaald terug (31 dec 2026).
+    bron, termen = taal(vraag), VAKTERMEN
+    richting = {"nl": "van het Nederlands naar het Engels", "en": "van het Engels naar het Nederlands",
+                None: "van het Nederlands naar het Engels, of van het Engels naar het Nederlands"}[bron]
+    if bron == "en":
+        termen = "\n".join(" = ".join(reversed(r.split(" = "))) for r in VAKTERMEN.splitlines())
+    opdracht = (f"Vertaal de vraag hieronder {richting}. "
                 "Laat namen, afkortingen en aanhalingstekens staan. Beantwoord de vraag niet en geef alleen de vertaling.\n\n"
-                f"Gebruik voor deze vaktermen altijd deze vertaling:\n{VAKTERMEN}\n\nVraag: {vraag}")
+                f"Gebruik voor deze vaktermen altijd deze vertaling:\n{termen}\n\nVraag: {vraag}")
     data = json.dumps({"model": VERTALER, "prompt": opdracht, "stream": False, "think": False,
                        "options": {"temperature": 0}}).encode()
     verzoek = urllib.request.Request(f"{OLLAMA}/api/generate", data, {"Content-Type": "application/json"})
@@ -828,11 +849,13 @@ def lever(toon, vragen: list[str], doel: Path, aantal: int) -> int:
         if not kaal:
             raise Weigering("een vraag bestaat alleen uit een auteur")
         try:
-            vertaling = vertaal(kaal) or None
+            vertaling = vertaal(kaal)
+            if not vertaling or plat(vertaling) == plat(kaal):   # onvertaald terug is geen vertaling
+                vertaling = None
         except Exception as fout:   # zoeken gaat door in een taal; de levering meldt het
             print(f"FOUT vertalen: {type(fout).__name__}")   # logboek
             vertaling = None
-        rijen.append((vraag, vertaling, auteurs, [kaal] + ([vertaling] if vertaling and vertaling != kaal else [])))
+        rijen.append((vraag, vertaling, auteurs, [kaal] + ([vertaling] if vertaling else [])))
 
     index = open_index()
     embed = index.embedding_function
