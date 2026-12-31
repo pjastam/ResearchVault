@@ -10,10 +10,11 @@ talen: het model trekt bronnen in de taal van de vraag voor. Een vraag uit een b
 Een term tussen dubbele aanhalingstekens moet letterlijk in het stuk staan: wat betekent "NZa"?
 Met auteur:Jansen of auteur:"De Vries" zoekt de vraag alleen in bibliotheekitems van die auteur.
 
-Vier lagen, elk met een eigen lijst:
+Vijf lagen, elk met een eigen lijst:
     bibliotheek   Zotero-items, volledige tekst in stukken (index van zotero-mcp)
     los           bijlagen zonder bovenliggend item; zotero-mcp slaat die over
     wiki          goedgekeurde pagina's bovenin vault/wiki/, bij elke vraag vers gelezen
+    onderwerp     goedgekeurde pagina's in vault/wiki/onderwerpen/, idem
     notitie       gepromote notities in vault/raw/notes/, idem
 
 Privacy: het scherm toont alleen aantallen, sleutels, scores en stuknummers. Titels en tekst staan
@@ -383,11 +384,13 @@ def lees_pagina(pad: Path) -> tuple[dict, str]:
 
 def paginas(vault: Path) -> dict[str, list[tuple[Path, str, str]]]:
     """De lagen die vers gelezen worden: per laag (pad, titel, tekst)."""
-    uit = {"wiki": [], "notitie": []}
-    for pad in sorted((vault / "wiki").glob("*.md")):   # niet sources/: die heeft niemand goedgekeurd
-        kop, tekst = lees_pagina(pad)
-        if pad.name not in OVERGESLAGEN and kop.get("status") == "published":
-            uit["wiki"].append((pad, kop.get("title") or pad.stem, tekst))
+    uit = {"wiki": [], "onderwerp": [], "notitie": []}
+    # Niet sources/: die pagina's heeft niemand goedgekeurd.
+    for laag, map_ in (("wiki", vault / "wiki"), ("onderwerp", vault / "wiki" / "onderwerpen")):
+        for pad in sorted(map_.glob("*.md")):
+            kop, tekst = lees_pagina(pad)
+            if pad.name not in OVERGESLAGEN and kop.get("status") == "published":
+                uit[laag].append((pad, kop.get("title") or pad.stem, tekst))
     for pad in sorted((vault / "raw" / "notes").glob("*.md")):
         kop, tekst = lees_pagina(pad)
         uit["notitie"].append((pad, kop.get("title") or pad.stem, tekst))
@@ -455,7 +458,8 @@ def kern_op_betekenis(treffers: list[dict], vectoren, embed, termen=()) -> None:
 STIJL = """:root{color-scheme:light dark}body{font:17px/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}
 h1{font-size:1.5rem}h2{margin-top:2.5rem;border-bottom:1px solid #8886}h3{font-size:1.05rem;margin:1.6rem 0 .2rem}
 p{margin:.3rem 0}small,summary{opacity:.7;font-size:.85rem}summary{cursor:pointer}.stuk{white-space:pre-wrap}"""
-KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's", "notitie": "Notities"}
+KOPPEN = {"bibliotheek": "Bibliotheek", "los": "Losse bijlagen", "wiki": "Begrippagina's",
+          "onderwerp": "Onderwerppagina's", "notitie": "Notities"}
 
 
 def schrijf_uitslag(vragen: list[str], lagen: dict[str, list[dict]], auteurs=()) -> None:

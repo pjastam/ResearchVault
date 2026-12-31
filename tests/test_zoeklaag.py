@@ -77,11 +77,15 @@ class Paginas(Basis):
         (w / "Goed.md").write_text("---\ntitle: 'Goede titel'\nstatus: published\n---\ntekst")
         (w / "Concept.md").write_text("---\nstatus: draft\n---\ntekst")
         (w / "index.md").write_text("---\nstatus: published\n---\ntekst")
+        (w / "onderwerpen").mkdir()
+        (w / "onderwerpen" / "Goed.md").write_text("---\ntitle: Onderwerp\nstatus: published\n---\ntekst")
+        (w / "onderwerpen" / "Concept.md").write_text("---\nstatus: concept\n---\ntekst")
         (w / "sources" / "Bron.md").write_text("---\nstatus: published\n---\ntekst")
         (self.vault / "raw" / "Bundel.md").write_text("bundel")
         (self.vault / "raw" / "notes" / "Notitie.md").write_text("zonder kop")
         p = zoeklaag.paginas(self.vault)
         self.assertEqual([t for _, t, _ in p["wiki"]], ["Goede titel"])
+        self.assertEqual([t for _, t, _ in p["onderwerp"]], ["Onderwerp"])
         self.assertEqual([t for _, t, _ in p["notitie"]], ["Notitie"])
 
 
@@ -287,7 +291,9 @@ class EchteIndex(Basis):
         self.bijlage(2, "BBBB2222", "geheimeander.txt", "fiets geheimetekst")
         self.werk_bij()
         zoeklaag.open_index().upsert_documents(["peer geheimetekst"], [{"title": "geheimetitel"}], ["EEEE5555#0"])
-        (self.vault / "wiki" / "Geheimpagina.md").write_text("---\nstatus: published\n---\nappel geheimetekst")
+        (self.vault / "wiki" / "onderwerpen").mkdir()
+        for map_ in ("wiki", "wiki/onderwerpen"):
+            (self.vault / map_ / "Geheimpagina.md").write_text("---\nstatus: published\n---\nappel geheimetekst")
         vraag = self.vault / "vraag.txt"
         vraag.write_text("appel geheimevraag\n")
         r = io.StringIO()
@@ -303,7 +309,7 @@ class EchteIndex(Basis):
         los = [x for x in regels if x[0] == "los"]
         self.assertEqual([x[1] for x in los], ["AAAA1111", "BBBB2222"])
         self.assertGreater(float(los[0][2]), 0.99)
-        self.assertEqual({x[0] for x in regels}, {"bibliotheek", "los", "wiki"})
+        self.assertEqual({x[0] for x in regels}, {"bibliotheek", "los", "wiki", "onderwerp"})
         self.assertIn("geheimetitel", (zoeklaag.MAP / "uitslag.html").read_text())
 
     def test_literatuurlijst_staat_apart_en_bron_met_gewoon_stuk_niet_dubbel(self):
@@ -319,7 +325,7 @@ class EchteIndex(Basis):
         h = (zoeklaag.MAP / "uitslag.html").read_text()
         self.assertIn("nog 1 bron via een literatuurlijst", h)
         self.assertEqual(h.count("<details>"), h.count("</details>"))
-        self.assertEqual(h.count("<h2>"), 4)
+        self.assertEqual(h.count("<h2>"), 5)
 
     def test_losse_bijlage_met_zelfde_stuk_als_de_bibliotheek_valt_weg(self):
         self.bijlage(1, "AAAA1111", "a.txt", "appel")

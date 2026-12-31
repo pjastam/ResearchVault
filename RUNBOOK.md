@@ -348,7 +348,8 @@ is still waiting", and the item then stays in `_inbox`.
 ### Search across the whole library
 
 `bin/zoeklaag.py`<!--verify: path=bin/zoeklaag.py--> answers a question from the full text of your Zotero library, attachments
-without a parent item, approved wiki pages and promoted notes. It needs `ollama pull bge-m3`, and
+without a parent item, approved wiki pages, approved topic pages in `vault/wiki/onderwerpen/` (if you have them) and
+promoted notes. It needs `ollama pull bge-m3`, and
 `ollama pull qwen3.5:9b` for the translation. It keeps its own index in `vault/.zoeklaag/`, apart from the one used for scoring.
 
 ```bash
@@ -366,7 +367,7 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   `wat betekent "NZa"?`. Whole words only; capitals count if the term has them. With several terms
   a passage must contain them all.
 - Add `auteur:Jansen` or `auteur:"De Vries"` to search only library items by that author. Items
-  without an author in Zotero, loose attachments, wiki pages and notes are then left out.
+  without an author in Zotero, loose attachments, wiki pages, topic pages and notes are then left out.
 - Sources that were found through a reference list appear in a separate, folded block of at most
   five (`bibliotheek-lijst` and `los-lijst` on the screen). The recognition is a rule of thumb: look there if you
   miss a source.
