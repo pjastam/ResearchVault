@@ -342,6 +342,22 @@ Two limits. A bundle built before the item was tagged keeps its old header until
 rebuilt, and what the backend already wrote from it stays in the wiki. And the check sits in
 the dispatcher: running the backend's own ingest command by hand on such a bundle bypasses it.
 
+To turn a tagged publication back into an ordinary source, remove the tag in Zotero (also
+from its notes, attachments and annotations), then rebuild the bundle and hand it to the
+backend through the dispatcher:
+
+```
+cd vault
+ZOTERO_ACCESS=auto ZOTERO_LOCAL=true python3 ../bin/build-zotero-bundle.py --item-key <ITEMKEY>
+python3 ../bin/wiki_backend.py ingest . --file ../<path from the first command>
+```
+
+The first command must report `"status": "ok"` without `"vertrouwelijk": true`; if the flag is
+still there, the tag sits on a child item. The second reports `"skipped"` with reason
+`confidential` as long as the header is still tagged, so running it too early does no harm.
+The other direction has no command: tagging a publication after its Go leaves what the
+backend already wrote in the wiki.
+
 #### Without a wiki backend
 
 Replace the backend in `vault/wiki-backend.toml` by:
