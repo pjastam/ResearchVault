@@ -17,9 +17,6 @@ wiki/*
 !wiki/sources/
 wiki/sources/*
 !wiki/sources/.gitkeep
-!wiki/syntheses/
-wiki/syntheses/*
-!wiki/syntheses/.gitkeep
 !wiki/.drafts/
 wiki/.drafts/*
 !wiki/.drafts/.gitkeep

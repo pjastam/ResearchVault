@@ -287,6 +287,13 @@ class TestGo(MetMap):
         self.assertEqual(self.aanroepen[0][2], "auto")
         self.assertEqual(self.jobs()["AAAAAAAA"]["status"], "done")
 
+    def test_gemarkeerde_bundel_rondt_af_met_melding(self):
+        self.ingest_uitkomst = {"status": "skipped", "reason": "confidential"}
+        self.verwerker().verwerk([("go", "AAAAAAAA")])
+        job = self.jobs()["AAAAAAAA"]
+        self.assertEqual((job["status"], job["wiki"]), ("done", "skipped: tagged confidential"))
+        self.assertEqual(self.scripts()[-1], "zotero-remove-from-inbox.py")
+
     def test_zonder_titel_start_niets(self):
         self.inbox["AAAAAAAA"] = {**INBOX["AAAAAAAA"], "title": "  "}
         self.verwerker().verwerk([("go", "AAAAAAAA")])

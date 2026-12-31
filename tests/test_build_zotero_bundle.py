@@ -120,5 +120,24 @@ class TestIsLeeg(unittest.TestCase):
         self.assertIn(f"MIN_ARTIKEL_WOORDEN = {bz.MIN_WEBTEKST_WOORDEN}\n", bron)
 
 
+class TestTagsMetMarkering(unittest.TestCase):
+    """De tag `vertrouwelijk` op een onderdeel telt voor de hele publicatie."""
+
+    @staticmethod
+    def _item(*tags):
+        return {"data": {"tags": [{"tag": t} for t in tags]}}
+
+    def test_tag_op_notitie_bijlage_of_annotatie_komt_in_de_kop(self):
+        for kinderen in ([self._item("x"), self._item("Vertrouwelijk")], [self._item(" vertrouwelijk ")]):
+            self.assertEqual(bz.tags_met_markering(["a"], [], kinderen), ["a", "vertrouwelijk"])
+
+    def test_tag_op_het_item_blijft_een_keer_staan(self):
+        self.assertEqual(bz.tags_met_markering(["a", "vertrouwelijk"], [self._item("vertrouwelijk")]),
+                         ["a", "vertrouwelijk"])
+
+    def test_nergens_een_tag_wijzigt_niets(self):
+        self.assertEqual(bz.tags_met_markering(["a"], [self._item("niet-vertrouwelijk"), {"data": {}}, {}]), ["a"])
+
+
 if __name__ == "__main__":
     unittest.main()

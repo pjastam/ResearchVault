@@ -464,7 +464,10 @@ class Verwerker:
                              reason=ingest.get("reason", ""), hint=ingest.get("hint", ""))
         # Een mislukte verwijdering zet een geslaagde Go niet terug naar `error`.
         fout = self._verwijder(key, "go")
-        self._zet(key, "done", path=pad, **({"removal_error": fout} if fout else {}))
+        extra = {"removal_error": fout} if fout else {}
+        if ingest.get("reason") == "confidential":
+            extra["wiki"] = "skipped: tagged confidential"   # bundel staat in raw/, niet in de wiki
+        self._zet(key, "done", path=pad, **extra)
 
     def selecteer(self, verzoek: dict) -> int:
         """Eén klik op de selectielijst: gekozen items naar Zotero, daarna de keuze vastleggen.

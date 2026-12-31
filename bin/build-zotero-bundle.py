@@ -43,6 +43,7 @@ from zotero_api import zotero_request  # noqa: E402
 
 VAULT_ROOT  = Path(__file__).resolve().parent.parent
 import paden  # noqa: E402
+import wiki_backend  # noqa: E402
 
 PYTHON      = paden.PYTHON
 FETCH_SCRIPT      = paden.CODE / "fetch-fulltext.py"
@@ -198,6 +199,20 @@ def detect_source_type(item_type: str) -> str:
 
 # ── Bundle builder ────────────────────────────────────────────────────────────
 
+def tags_met_markering(tags: list[str], *itemlijsten: list) -> list[str]:
+    """De tag `vertrouwelijk` op een notitie, bijlage of annotatie telt voor de hele
+    publicatie: staat hij daar, dan komt hij ook in de tags van de bundel."""
+    merk = wiki_backend.VERTROUWELIJK_TAG
+    if any(str(t).strip().casefold() == merk for t in tags):
+        return tags
+    for items in itemlijsten:
+        for it in items:
+            for t in it.get("data", {}).get("tags", []):
+                if str(t.get("tag", "")).strip().casefold() == merk:
+                    return tags + [merk]
+    return tags
+
+
 def build_bundle(item_key: str) -> Path:
     """Bouw canonical bundle voor één Zotero-item. Retourneert het pad."""
 
@@ -224,6 +239,7 @@ def build_bundle(item_key: str) -> Path:
     print("[2/4] Child items ophalen…", file=sys.stderr)
     children = zotero_get(f"/items/{item_key}/children")
 
+    tags = tags_met_markering(tags, children)
     child_notes = [c for c in children if c["data"].get("itemType") == "note"]
     pdf_attachments = [
         c for c in children
@@ -239,6 +255,9 @@ def build_bundle(item_key: str) -> Path:
               file=sys.stderr)
         try:
             ann_items = zotero_get(f"/items/{attachment_key}/children")
+            # shortcut: alleen annotaties van de eerste pdf, en een mislukte opvraging mist de tag;
+            # upgrade als Piet annotaties gaat taggen in plaats van het item.
+            tags = tags_met_markering(tags, ann_items)
             for ann in ann_items:
                 ann_data = ann.get("data", {})
                 if ann_data.get("itemType") != "annotation":
@@ -421,7 +440,10 @@ def main() -> None:
         }))
         return
 
-    print(json.dumps({"status": "ok", "path": str(rel), "woorden": woorden}))
+    uit = {"status": "ok", "path": str(rel), "woorden": woorden}
+    if wiki_backend.bundel_vertrouwelijk(bundle_path):
+        uit["vertrouwelijk"] = True
+    print(json.dumps(uit))
 
 
 if __name__ == "__main__":

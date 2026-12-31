@@ -38,6 +38,9 @@ REQUIRED_CONFIDENTIAL_KEYS = ("state_dir", "force_args")
 
 VERBS = ("ingest", "compile", "approve", "reject", "capture")
 
+# Een bundel met deze tag in zijn kop gaat nooit naar de backend (ingest wordt overgeslagen).
+VERTROUWELIJK_TAG = "vertrouwelijk"
+
 # Seconden tussen het nette stopsignaal en de harde stop bij een timeout.
 STOP_WAIT = 10
 
@@ -223,11 +226,39 @@ def render(verb: str, vault, **args) -> dict:
             "fail_pattern": fail_pattern}
 
 
+def bundel_vertrouwelijk(pad) -> bool:
+    """Draagt de kop van deze bundel de tag `vertrouwelijk`? Geen kop of geen `tags:`-regel
+    telt als nee; een `tags:`-regel die geen JSON-lijst is geeft ValueError, een onleesbaar
+    bestand OSError. De aanroeper weigert dan: onbekend is nooit goed."""
+    with open(pad, encoding="utf-8") as fh:
+        if fh.readline().strip() != "---":
+            return False
+        for regel in fh:
+            if regel.strip() == "---":
+                return False
+            if regel.startswith("tags:"):
+                tags = json.loads(regel[5:])
+                if not isinstance(tags, list):
+                    raise ValueError("tags is geen lijst")
+                return any(str(t).strip().casefold() == VERTROUWELIJK_TAG for t in tags)
+    return False
+
+
 def run(verb: str, vault, **args) -> dict:
     """render() plus subprocess, logging en timeout."""
     plan = render(verb, vault, **args)
     if plan["status"] != "ok":
         return plan
+    # Pas na render(): een backend zonder ingest leest de bundel niet en houdt zijn eigen status.
+    if verb == "ingest" and args.get("file"):
+        # Eén plek voor elke aanroeper (inbox-drain.py, promote-to-raw.py): een gemarkeerde
+        # bundel blijft in raw/ staan maar bereikt de backend niet.
+        try:
+            if bundel_vertrouwelijk(args["file"]):
+                return {"status": "skipped", "reason": "confidential"}
+        except (OSError, ValueError) as exc:
+            return _err(f"kop van de bundel niet leesbaar ({type(exc).__name__}); ingest geweigerd",
+                        returncode=None)
 
     log_path = Path(plan["log"])
     # De backend kan in de vault schrijven, deze dispatcher ook daarbuiten: volg op de logplek nooit een koppeling.

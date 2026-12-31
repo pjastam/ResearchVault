@@ -659,5 +659,43 @@ class TestModelIsNotContractConcern(unittest.TestCase):
             self.assertIn("m:22b", res["command"])
 
 
+def _bundel(map_, kop):
+    pad = Path(map_) / "raw" / "b.md"
+    pad.write_text(kop + "\n# kop\n\nverzonnen tekst\n", encoding="utf-8")
+    return str(pad)
+
+
+class TestVertrouwelijkeBundel(unittest.TestCase):
+    """Een bundel met de tag `vertrouwelijk` in zijn kop bereikt de backend niet."""
+
+    def test_met_tag_wordt_overgeslagen_zonder_aanroep(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(t)
+            res = wiki_backend.run("ingest", v, file=_bundel(t, '---\ntags: ["a", "Vertrouwelijk "]\n---'))
+            self.assertEqual(res, {"status": "skipped", "reason": "confidential"})
+            self.assertFalse((v / wiki_backend.LOG_DIR_NAME).exists())  # er is niets gestart
+
+    def test_zonder_tag_ongewijzigd(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(t)
+            for kop in ('---\ntags: ["a", "niet-vertrouwelijk"]\n---', '---\ntitle: "x"\n---', ""):
+                self.assertEqual(wiki_backend.run("ingest", v, file=_bundel(t, kop))["status"], "ok")
+
+    def test_tag_in_de_tekst_telt_niet(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(t)
+            pad = _bundel(t, '---\ntags: []\n---\ntags: ["vertrouwelijk"]')
+            self.assertEqual(wiki_backend.run("ingest", v, file=pad)["status"], "ok")
+
+    def test_onleesbare_kop_weigert(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = make_vault(t)
+            for pad in (_bundel(t, "---\ntags: [kapot\n---"), _bundel(t, '---\ntags: "vertrouwelijk"\n---'),
+                        str(Path(t) / "raw" / "bestaat-niet.md")):
+                res = wiki_backend.run("ingest", v, file=pad)
+                self.assertEqual(res["status"], "error")
+                self.assertFalse((v / wiki_backend.LOG_DIR_NAME).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

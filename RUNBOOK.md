@@ -328,6 +328,20 @@ December 2026 the author uses synto 0.8.0, the successor of olw (obsidian-llm-wi
 ingests the bundle; articles are written on request, with `synto compile --concept "<concept>"`,
 and approved with `synto review`. The olw block stays in the file as a way back.
 
+#### Publications tagged as confidential
+
+Give an item the tag `vertrouwelijk` in Zotero and a Go still builds its bundle in
+`vault/raw/`, but the bundle is never handed to the wiki backend. The tag counts for the whole
+publication: on the item itself, on a child note, on an attachment, or on an annotation of the
+first PDF. The bundle builder then writes the tag into the header of the bundle and reports
+`"vertrouwelijk": true`; the Go finishes with `"wiki": "skipped: tagged confidential"`. The same
+check covers a promoted note whose tags contain `vertrouwelijk`. A bundle whose `tags:` line
+cannot be read is refused instead of ingested.
+
+Two limits. A bundle built before the item was tagged keeps its old header until it is
+rebuilt, and what the backend already wrote from it stays in the wiki. And the check sits in
+the dispatcher: running the backend's own ingest command by hand on such a bundle bypasses it.
+
 #### Without a wiki backend
 
 Replace the backend in `vault/wiki-backend.toml` by:
