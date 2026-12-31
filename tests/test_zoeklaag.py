@@ -780,7 +780,9 @@ class Leveren(Basis):
         promoot = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(promoot)
         bron, doel = self.vault.parent / "idee.md", self.vault / "raw" / "notes" / "idee.md"
-        for tags in ("tags: [Vertrouwelijk]", "tags:\n  - a\n  - Vertrouwelijk", "tags:\n- 'vertrouwelijk'", "tags: a, vertrouwelijk", "tags: vertrouwelijk"):
+        for tags in ("tags: [Vertrouwelijk]", "tags:\n  - a\n  - Vertrouwelijk", "tags:\n- 'vertrouwelijk'", "tags: a, vertrouwelijk", "tags: vertrouwelijk",
+                     "tags:\n  - a\n  # opmerking\n  - vertrouwelijk", "tags:\n  - a\n\n  - vertrouwelijk", "tags: [a,\n  vertrouwelijk]",
+                     "tags: # mijn tags\n  - vertrouwelijk", "tags: ['#Vertrouwelijk']", "Tags: vertrouwelijk"):
             for vlag in ([], ["--niet-vertrouwelijk"]):
                 doel.unlink(missing_ok=True)
                 bron.write_text(f"---\ntitle: x\n{tags}\nupdated: 2026-01-01\n---\nNOTITIEBRON appel\n")

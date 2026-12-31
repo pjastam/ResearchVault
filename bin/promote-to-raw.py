@@ -72,6 +72,10 @@ def parse_source(text: str) -> tuple[dict, str]:
                 if inner:
                     meta["tags"] = [t.strip().strip('"').strip("'")
                                     for t in inner.split(",") if t.strip()]
+        # Vangnet voor elke schrijfwijze die hierboven niet gelezen wordt: het losse woord in de kop telt als de tag.
+        merk = wiki_backend.VERTROUWELIJK_TAG
+        if re.search(rf"\b{merk}\b", fm.casefold()) and merk not in map(str.casefold, meta.get("tags", [])):
+            meta.setdefault("tags", []).append(merk)
     return meta, body
 
 
