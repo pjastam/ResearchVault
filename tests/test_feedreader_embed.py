@@ -65,7 +65,8 @@ class TestLeesModelUitConfig(unittest.TestCase):
         with TemporaryDirectory() as d:
             for adres in ("http://localhost:11434", "http://127.0.0.1:11434/", "http://[::1]:11434"):
                 self.assertEqual(lees_model_uit_config(schrijf_config(d, config(adres))), "m")
-            for adres in ("http://elders.example:11434", "https://localhost.example/v1", "elders"):
+            for adres in ("http://elders.example:11434", "https://localhost.example/v1", "elders",
+                          "http://localhost:9999", "http://localhost", "https://localhost:11434", "http://localhost:x"):
                 with self.assertRaises(EmbedderConfigFout):
                     lees_model_uit_config(schrijf_config(d, config(adres)))
 

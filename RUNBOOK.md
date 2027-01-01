@@ -46,8 +46,8 @@ approved item. What you build on top of the bundles is a separate, optional laye
 | `feedparser` in the Python of zotero-mcp | Fetching feeds |
 
 The library's text goes to the embedder, so the intake only starts `zotero update-db` when
-zotero-mcp is configured for Ollama, its address (`embedding_config.base_url`, if set) points to
-this machine and Ollama runs the model here. Otherwise the step is skipped with
+zotero-mcp is configured for Ollama, its address (`embedding_config.base_url`, if set) is Ollama's
+standard port on this machine and Ollama runs the model here. Otherwise the step is skipped with
 `WAARSCHUWING: zotero update-db gefaald (exit 126)`; the reason is on stderr. Set
 `"base_url": "http://localhost:11434"` in that block to pin the address for every other caller
 of zotero-mcp as well.

@@ -146,6 +146,15 @@ class OllamaEmbedder:
         return vectoren
 
 
+def _is_ollama_hier(adres: str) -> bool:
+    """Zelfde schema en poort als OLLAMA_BASE_URL, op deze machine: daar vraagt eis_model_hier() het model na."""
+    try:
+        deel, vast = urllib.parse.urlsplit(adres), urllib.parse.urlsplit(OLLAMA_BASE_URL)
+        return (deel.scheme, deel.port) == (vast.scheme, vast.port) and deel.hostname in ("localhost", "127.0.0.1", "::1")
+    except ValueError:   # een poort die geen getal is
+        return False
+
+
 def lees_model_uit_config(pad: Path = ZOTERO_MCP_CONFIG) -> str:
     """Het Ollama-model waarmee de ChromaDB-collectie is opgebouwd.
 
@@ -166,7 +175,7 @@ def lees_model_uit_config(pad: Path = ZOTERO_MCP_CONFIG) -> str:
             f"die vectoren niet reproduceren. Zet 'ollama' in {pad}.")
 
     adres = (semantisch.get("embedding_config") or {}).get("base_url")
-    if adres and urllib.parse.urlsplit(adres).hostname not in ("localhost", "127.0.0.1", "::1"):
+    if adres and not _is_ollama_hier(adres):
         raise EmbedderConfigFout(
             f"embedding_config.base_url in {pad} wijst niet naar deze machine; "
             f"de tekst van de bibliotheek zou dan elders heen gaan. Zet er {OLLAMA_BASE_URL} in.")
