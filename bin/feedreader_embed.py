@@ -55,8 +55,21 @@ class EmbedderFout(RuntimeError):
 
 
 def _open_url(request, timeout):
-    with urllib.request.urlopen(request, timeout=timeout) as antwoord:
+    # Zonder proxy: een proxy uit de omgeving zou ook verkeer naar localhost omleiden.
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout) as antwoord:
         return antwoord.read()
+
+
+def eis_model_hier(naam: str, opener=_open_url, timeout: int = 60) -> None:
+    """Weigert een model dat Ollama zelf naar een andere machine doorstuurt, of dat niet na te gaan is."""
+    verzoek = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/show", data=json.dumps({"model": naam}).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        info = json.loads(opener(verzoek, timeout))
+    except Exception as exc:
+        raise EmbedderConfigFout(f"model {naam!r} is niet na te gaan; draait Ollama?") from exc
+    if not isinstance(info, dict) or info.get("remote_host") or info.get("remote_model"):
+        raise EmbedderConfigFout(f"model {naam!r} draait niet op deze machine")
 
 
 class OllamaEmbedder:

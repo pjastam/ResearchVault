@@ -48,9 +48,15 @@ def stap(opdracht: list, limiet: float | None = None) -> int:
 
 
 def schone_omgeving() -> dict:
-    """The environment without the variables that let zotero-mcp pick another provider or address."""
-    return {k: v for k, v in os.environ.items()
-            if not k.startswith(("OLLAMA_", "OPENAI_", "GEMINI_", "GOOGLE_", "ZOTERO_EMBEDDING"))}
+    """The environment for update-db: no variable can switch provider or address.
+
+    The address is set, not just removed: zotero-mcp fills gaps from its own config and from
+    Claude Desktop's, and leaves alone what is already set.
+    """
+    omgeving = {k: v for k, v in os.environ.items()
+                if not k.startswith(("OLLAMA_", "OPENAI_", "GEMINI_", "GOOGLE_", "ZOTERO_EMBEDDING"))}
+    hier = "localhost,127.0.0.1,::1"
+    return {**omgeving, "OLLAMA_BASE_URL": feedreader_embed.OLLAMA_BASE_URL, "NO_PROXY": hier, "no_proxy": hier}
 
 
 def update_db(opdracht: list | None = None, uit=None) -> tuple[int, str]:
@@ -65,7 +71,7 @@ def update_db(opdracht: list | None = None, uit=None) -> tuple[int, str]:
         return stap(opdracht), ""
     if eigen:   # update-db sends the library's text to the embedder: only to Ollama on this machine
         try:
-            feedreader_embed.lees_model_uit_config()
+            feedreader_embed.eis_model_hier(feedreader_embed.lees_model_uit_config())
         except feedreader_embed.EmbedderConfigFout as fout:
             print(f"pipeline: update-db geweigerd: {fout}", file=sys.stderr, flush=True)
             return 126, ""

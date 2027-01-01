@@ -17,6 +17,7 @@ from feedreader_embed import (
     EmbedderConfigFout,
     EmbedderFout,
     OllamaEmbedder,
+    eis_model_hier,
     lees_model_uit_config,
     maak_embedder,
 )
@@ -67,6 +68,17 @@ class TestLeesModelUitConfig(unittest.TestCase):
             for adres in ("http://elders.example:11434", "https://localhost.example/v1", "elders"):
                 with self.assertRaises(EmbedderConfigFout):
                     lees_model_uit_config(schrijf_config(d, config(adres)))
+
+    def test_model_elders_of_niet_na_te_gaan_werpt(self):
+        def antwoord(inhoud):
+            return lambda verzoek, timeout: inhoud
+        def stuk(verzoek, timeout):
+            raise OSError("geen verbinding")
+        self.assertIsNone(eis_model_hier("m", opener=antwoord(b'{"details": {}}')))
+        for opener in (antwoord(b'{"remote_host": "https://elders.example"}'), antwoord(b'{"remote_model": "x"}'),
+                       antwoord(b"geen json"), antwoord(b"[]"), stuk):
+            with self.assertRaises(EmbedderConfigFout):
+                eis_model_hier("m", opener=opener)
 
     def test_ontbrekende_model_naam_werpt(self):
         """De valstrik: zonder deze sleutel valt zotero-mcp terug op
