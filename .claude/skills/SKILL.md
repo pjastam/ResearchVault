@@ -277,7 +277,7 @@ Na ontvangst van `{"status": "ok", "path": "vault/.cache/_summary_ITEMKEY.md"}`:
 
 1. Vraag naar het thema en het doel (oriëntatie of gericht zoeken?)
 2. Vraag of er aanverwante begrippen zijn om mee te zoeken
-3. Voer `zotero_semantic_search` uit met de opgegeven termen; voor bestaande vault-inhoud: `hyalo find "[kernbegrip]"` over `vault/raw/*.md` en `vault/wiki/`
+3. Vraag de gebruiker de zoeklaag te starten met de opgegeven termen (`bin/zoeklaag.py zoek`); een cloudmodel zoekt niet zelf in de bibliotheek of de vault
 4. Toon resultaten met similariteitsscores — vraag welke interessant zijn
 5. Bied aan om de interessante papers direct te verwerken (zie type 1: raw → backend → wiki)
 6. Als resultaten mager zijn: stel alternatieve zoektermen voor
