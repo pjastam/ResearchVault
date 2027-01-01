@@ -562,7 +562,7 @@ class Leveren(Basis):
             "CREATE TABLE itemAnnotations(itemID, parentItemID); CREATE TABLE tags(tagID INTEGER PRIMARY KEY, name);"
             "CREATE TABLE itemTags(itemID, tagID); CREATE TABLE fields(fieldID, fieldName);"
             "CREATE TABLE itemData(itemID, fieldID, valueID); CREATE TABLE itemDataValues(valueID INTEGER PRIMARY KEY, value);"
-            "INSERT INTO fields VALUES(1, 'title'), (2, 'DOI'), (3, 'date'), (4, 'publicationTitle'), (5, 'volume'), (6, 'issue'), (7, 'pages'); INSERT INTO tags VALUES(1, 'vertrouwelijk'), (2, 'gewoon');")
+            "INSERT INTO fields VALUES(1, 'title'), (2, 'DOI'), (3, 'date'), (4, 'publicationTitle'), (5, 'volume'), (6, 'issue'), (7, 'pages'), (8, 'url'); INSERT INTO tags VALUES(1, 'vertrouwelijk'), (2, 'gewoon');")
         self.lezer = SimpleNamespace(db_path=str(self.zotero), _get_connection=lambda: self.db, close=lambda: None,
                                      _connection_target=("snapshot", ""))
         for doel, naam, waarde in (
@@ -579,7 +579,7 @@ class Leveren(Basis):
 
     def item(self, sleutel, tekst, tag=None, titel=None, doi=None, weg=False, datum=None, meer=()):
         nr = self.db.execute("INSERT INTO items(key) VALUES(?)", (sleutel,)).lastrowid
-        for veld, waarde in ((1, titel or f"Titel {sleutel}"), (2, doi), (3, datum), *zip((4, 5, 6, 7), meer)):
+        for veld, waarde in ((1, titel or f"Titel {sleutel}"), (2, doi), (3, datum), *zip((4, 5, 6, 7, 8), meer)):
             if waarde:
                 w = self.db.execute("INSERT INTO itemDataValues(value) VALUES(?)", (waarde,)).lastrowid
                 self.db.execute("INSERT INTO itemData VALUES(?, ?, ?)", (nr, veld, w))
@@ -836,10 +836,11 @@ class Leveren(Basis):
 
     def test_brongegevens_komen_uit_zotero_want_de_index_kent_ze_niet(self):
         self.onderwerp("fruit")
-        self.item("DATUM001", "TEKST een appel", doi="https://doi.org/10.1234/ab.5", datum="2020-05-00 mei 2020", meer=("Blad", "12", "3", "45-67"))
-        self.item("DATUM002", "TEKST twee appel", doi="onbekend", datum="0000-00-00 in druk")
+        self.item("DATUM001", "TEKST een appel", doi="https://doi.org/10.1234/ab.5", datum="2020-05-00 mei 2020", meer=("Blad", "12", "3", "45-67", "https://voorbeeld.nl/a?b=1"))
+        self.item("DATUM002", "TEKST twee appel", doi="onbekend", datum="0000-00-00 in druk", meer=("", "", "", "", "file:///Users/x/a.pdf"))
         rij = next(f for f in self.draai()["vragen"][0]["fragmenten"] if f["sleutel"] == "DATUM001")
-        self.assertEqual([rij[k] for k in ("tijdschrift", "jaargang", "nummer", "paginas")], ["Blad", "12", "3", "45-67"])
+        self.assertEqual([rij[k] for k in ("tijdschrift", "jaargang", "nummer", "paginas", "url")], ["Blad", "12", "3", "45-67", "https://voorbeeld.nl/a?b=1"])
+        self.assertNotIn("file:", self.levering)
         f = {f["sleutel"]: (f["jaar"], f["doi"]) for f in self.draai()["vragen"][0]["fragmenten"]}
         pagina = next(s for s in f if s.startswith("p"))
         self.assertEqual(f, {"DATUM001": ("2020", "10.1234/ab.5"), "DATUM002": ("", ""), "SCHOON01": ("", ""), pagina: ("", "")})

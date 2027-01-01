@@ -714,13 +714,16 @@ BRONVELDEN = {"publicationTitle": "tijdschrift", "volume": "jaargang", "issue": 
 
 
 def brongegevens(con) -> dict[str, dict[str, str]]:
-    """Per sleutel jaar, DOI en BRONVELDEN, uit Zotero zelf: bij het lokaal bijwerken laat zotero-mcp die velden in de index leeg."""
+    """Per sleutel jaar, DOI, webadres en BRONVELDEN, uit Zotero zelf: bij het lokaal bijwerken laat zotero-mcp die velden in de index leeg."""
     uit = {}
     for sleutel, veld, waarde in con.execute(
             "SELECT i.key, f.fieldName, w.value FROM itemData d JOIN items i ON i.itemID = d.itemID JOIN fields f ON f.fieldID = d.fieldID "
-            "JOIN itemDataValues w ON w.valueID = d.valueID WHERE f.fieldName IN ('date', 'DOI', 'publicationTitle', 'volume', 'issue', 'pages')"):
+            "JOIN itemDataValues w ON w.valueID = d.valueID WHERE f.fieldName IN ('date', 'DOI', 'publicationTitle', 'volume', 'issue', 'pages', 'url')"):
         if veld in BRONVELDEN:
             uit.setdefault(sleutel, {})[BRONVELDEN[veld]] = " ".join(str(waarde).split())
+        elif veld == "url":   # geen pad naar een bestand op deze Mac
+            adres = str(waarde).strip()
+            uit.setdefault(sleutel, {})["url"] = adres if re.fullmatch(r"https?://\S+", adres, re.I) else ""
         elif veld == "DOI":
             doi = re.search(r"10\.\d{4,9}/\S+", str(waarde))
             uit.setdefault(sleutel, {})["doi"] = doi[0] if doi else ""
@@ -902,7 +905,7 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
             for t in om_en_om(treffers[r, laag], aantal):
                 bron = gegevens.get(t["sleutel"], {}) if laag == "bibliotheek" else {}   # een pagina heeft deze gegevens niet
                 fragmenten.append({"laag": laag, "label": label, "auteurs": t.get("auteurs", ""), 
-                                   **{k: bron.get(k, "") for k in ("jaar", "doi", *BRONVELDEN.values())},
+                                   **{k: bron.get(k, "") for k in ("jaar", "doi", "url", *BRONVELDEN.values())},
                                    **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
                 tellers[laag] += 1
         uit.append({**kop, "fragmenten": fragmenten})
