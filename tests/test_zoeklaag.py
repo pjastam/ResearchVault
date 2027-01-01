@@ -55,6 +55,7 @@ class Slot(Basis):
         pad = zoeklaag.instellingen()
         d = json.loads(pad.read_text())
         d["semantic_search"]["last_sync_versions"] = {"0": 5}
+        d["semantic_search"]["reranker"] = {"enabled": False}
         pad.write_text(json.dumps(d))
         self.assertEqual(zoeklaag.instellingen(), pad)
 
@@ -64,7 +65,8 @@ class Slot(Basis):
         zonder_map = {k: v for k, v in goed.items() if k != "persist_directory"}
         for slecht in ("geen json", "[]", "{}", json.dumps({"semantic_search": zonder_map}),
                        json.dumps({"semantic_search": {**goed, "embedding_config": {"model_name": "ander"}}}),
-                       json.dumps({"semantic_search": {**goed, "collection_keys": ["X"]}})):
+                       json.dumps({"semantic_search": {**goed, "collection_keys": ["X"]}}),
+                       json.dumps({"semantic_search": {**goed, "reranker": {"enabled": True}}})):
             with self.subTest(slecht[:30]):
                 pad.write_text(slecht)
                 with self.assertRaises(zoeklaag.Weigering):

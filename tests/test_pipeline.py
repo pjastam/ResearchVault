@@ -95,6 +95,28 @@ class UitvoerUpdateDb(unittest.TestCase):
         self.assertIsNone(pipeline.oordeel_update_db(rc, tekst))
 
 
+class AdresUpdateDb(unittest.TestCase):
+    def test_omgeving_kan_aanbieder_en_adres_niet_omzetten(self):
+        vuil = {"OLLAMA_BASE_URL": "http://elders:1", "OPENAI_API_KEY": "x", "ZOTERO_EMBEDDING_MODEL": "openai", "BLIJFT": "ja"}
+        uit = io.BytesIO()
+        toon = "import os; print(sorted(k for k in os.environ if k in %r))" % sorted(vuil)
+        with mock.patch.dict(pipeline.os.environ, vuil):
+            rc, _ = pipeline.update_db([sys.executable, "-c", toon], uit)
+        self.assertEqual((rc, uit.getvalue().strip()), (0, b"['BLIJFT']"))
+
+    def test_afwijkende_instelling_start_niets(self):
+        def afwijkend():
+            raise pipeline.feedreader_embed.EmbedderConfigFout("adres wijst niet naar deze machine")
+        fout = io.StringIO()
+        with mock.patch.object(pipeline.feedreader_embed, "lees_model_uit_config", afwijkend), \
+             mock.patch.object(pipeline.subprocess, "Popen", side_effect=AssertionError("gestart")), \
+             contextlib.redirect_stderr(fout):
+            rc, tekst = pipeline.update_db()
+        self.assertEqual((rc, tekst), (126, ""))
+        self.assertIn("geweigerd", fout.getvalue())
+        self.assertIn("gefaald (exit 126)", pipeline.oordeel_update_db(rc, tekst))
+
+
 class Tijdslimiet(unittest.TestCase):
     def test_echte_stap_wordt_afgekapt(self):
         self.assertEqual(pipeline.stap([sys.executable, "-c", "import time; time.sleep(5)"], 0.3), 143)

@@ -13,6 +13,7 @@ A failing step is a warning, never a stop. Exit code: 3 when feed scoring return
 The log lines are Dutch on purpose: existing log checks match on them.
 """
 
+import os
 import shlex
 import subprocess
 import sys
@@ -46,19 +47,33 @@ def stap(opdracht: list, limiet: float | None = None) -> int:
         return 127
 
 
+def schone_omgeving() -> dict:
+    """The environment without the variables that let zotero-mcp pick another provider or address."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("OLLAMA_", "OPENAI_", "GEMINI_", "GOOGLE_", "ZOTERO_EMBEDDING"))}
+
+
 def update_db(opdracht: list | None = None, uit=None) -> tuple[int, str]:
     """Run zotero update-db, pass its output through and keep a copy for the check.
 
     Bytes, not text: the progress bar uses carriage returns, and text mode would turn
     each of them into a new line in the log.
     """
+    eigen = opdracht is None
     opdracht = opdracht or [paden.PYTHON, "-m", "zotero_mcp.cli", "update-db", "--fulltext"]
     if DROOG:
         return stap(opdracht), ""
+    if eigen:   # update-db sends the library's text to the embedder: only to Ollama on this machine
+        try:
+            feedreader_embed.lees_model_uit_config()
+        except feedreader_embed.EmbedderConfigFout as fout:
+            print(f"pipeline: update-db geweigerd: {fout}", file=sys.stderr, flush=True)
+            return 126, ""
     uit = uit or sys.stdout.buffer
     stukken = []
     try:
-        proces = subprocess.Popen([str(o) for o in opdracht], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        proces = subprocess.Popen([str(o) for o in opdracht], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  env=schone_omgeving())
     except OSError as fout:
         print(f"pipeline: {fout}", file=sys.stderr, flush=True)
         return 127, ""

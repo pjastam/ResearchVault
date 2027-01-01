@@ -112,6 +112,8 @@ def instellingen() -> Path:
         anders = [k for k, v in gewenst().items() if nu.get(k) != v]
         # Deze horen er niet in: een andere verzameling, of een deel van de bibliotheek.
         anders += [k for k in ("collection_name", "collection_keys") if k in nu]
+        # Herrangschikking kan zoekvraag en fragmenten naar een dienst buiten deze machine sturen.
+        anders += ["reranker"] if (nu.get("reranker") or {}).get("enabled") else []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Weigering("instellingenbestand onleesbaar; niets geopend") from None
     if anders:

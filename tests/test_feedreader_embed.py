@@ -57,6 +57,17 @@ class TestLeesModelUitConfig(unittest.TestCase):
                 "embedding_config": {"model_name": "nomic-embed-text-v2-moe"}}})
             self.assertEqual(lees_model_uit_config(pad), "nomic-embed-text-v2-moe")
 
+    def test_adres_buiten_deze_machine_werpt(self):
+        def config(adres):
+            return {"semantic_search": {"embedding_model": "ollama",
+                                        "embedding_config": {"model_name": "m", "base_url": adres}}}
+        with TemporaryDirectory() as d:
+            for adres in ("http://localhost:11434", "http://127.0.0.1:11434/", "http://[::1]:11434"):
+                self.assertEqual(lees_model_uit_config(schrijf_config(d, config(adres))), "m")
+            for adres in ("http://elders.example:11434", "https://localhost.example/v1", "elders"):
+                with self.assertRaises(EmbedderConfigFout):
+                    lees_model_uit_config(schrijf_config(d, config(adres)))
+
     def test_ontbrekende_model_naam_werpt(self):
         """De valstrik: zonder deze sleutel valt zotero-mcp terug op
         qwen3-embedding, een veel duurder model, en niemand ziet het."""

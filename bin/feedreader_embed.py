@@ -32,6 +32,7 @@ kale stdlib draaien zonder netwerk (net als `feedreader_fetch.py`).
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -150,6 +151,12 @@ def lees_model_uit_config(pad: Path = ZOTERO_MCP_CONFIG) -> str:
         raise EmbedderConfigFout(
             f"zotero-mcp draait op embedding_model={backend!r}; de itemzijde kan "
             f"die vectoren niet reproduceren. Zet 'ollama' in {pad}.")
+
+    adres = (semantisch.get("embedding_config") or {}).get("base_url")
+    if adres and urllib.parse.urlsplit(adres).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise EmbedderConfigFout(
+            f"embedding_config.base_url in {pad} wijst niet naar deze machine; "
+            f"de tekst van de bibliotheek zou dan elders heen gaan. Zet er {OLLAMA_BASE_URL} in.")
 
     naam = (semantisch.get("embedding_config") or {}).get("model_name")
     if not naam:
