@@ -837,7 +837,7 @@ class Leveren(Basis):
     def test_brongegevens_komen_uit_zotero_want_de_index_kent_ze_niet(self):
         self.onderwerp("fruit")
         self.item("DATUM001", "TEKST een appel", doi="https://doi.org/10.1234/ab.5", datum="2020-05-00 mei 2020", meer=("Blad", "12", "3", "45-67", "https://voorbeeld.nl/a?b=1"))
-        self.item("DATUM002", "TEKST twee appel", doi="onbekend", datum="0000-00-00 in druk", meer=("", "", "", "", "file:///Users/x/a.pdf"))
+        self.item("DATUM002", "TEKST twee appel", doi="onbekend", datum="0000-00-00 in druk", meer=("", "", "", "", "file:///tmp/a.pdf"))
         rij = next(f for f in self.draai()["vragen"][0]["fragmenten"] if f["sleutel"] == "DATUM001")
         self.assertEqual([rij[k] for k in ("tijdschrift", "jaargang", "nummer", "paginas", "url")], ["Blad", "12", "3", "45-67", "https://voorbeeld.nl/a?b=1"])
         self.assertNotIn("file:", self.levering)
