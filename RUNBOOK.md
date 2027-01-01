@@ -419,6 +419,10 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   run `zoeklaag.py omzetten` (`--limiet N` for a trial). Any other value leaves the file as it is. The choice is kept by
   later updates; remove the key and run `omzetten` again to undo it. Zotero's text has no page numbers, and tables
   become loose words. After an update of zotero-mcp, run `tests/test_zoeklaag.py` with its Python: it checks the internals this relies on.
+- `zoeklaag.py lever --vragen FILE --uit FILE` writes passages for a writing script instead of the result page: per question the
+  translation and the best passages per layer, each with its item key, authors, year, DOI, journal,
+  volume, issue and pages. All but the authors come from Zotero itself.
+  Publications tagged `vertrouwelijk` are always left out. It refuses when no item carries that tag.
 - `gestopt: instellingen wijken af` means that `config.json` in that folder was changed. The script
   refuses, because zotero-mcp could otherwise open and wipe the index used for scoring.
 

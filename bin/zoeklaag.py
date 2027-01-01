@@ -710,6 +710,26 @@ def zotero_stand(con) -> tuple[set[str], set[str]]:
     return {k for i, k in sleutel.items() if i not in ouder and i not in weg} - merk_sleutels, merk_sleutels
 
 
+BRONVELDEN = {"publicationTitle": "tijdschrift", "volume": "jaargang", "issue": "nummer", "pages": "paginas"}
+
+
+def brongegevens(con) -> dict[str, dict[str, str]]:
+    """Per sleutel jaar, DOI en BRONVELDEN, uit Zotero zelf: bij het lokaal bijwerken laat zotero-mcp die velden in de index leeg."""
+    uit = {}
+    for sleutel, veld, waarde in con.execute(
+            "SELECT i.key, f.fieldName, w.value FROM itemData d JOIN items i ON i.itemID = d.itemID JOIN fields f ON f.fieldID = d.fieldID "
+            "JOIN itemDataValues w ON w.valueID = d.valueID WHERE f.fieldName IN ('date', 'DOI', 'publicationTitle', 'volume', 'issue', 'pages')"):
+        if veld in BRONVELDEN:
+            uit.setdefault(sleutel, {})[BRONVELDEN[veld]] = " ".join(str(waarde).split())
+        elif veld == "DOI":
+            doi = re.search(r"10\.\d{4,9}/\S+", str(waarde))
+            uit.setdefault(sleutel, {})["doi"] = doi[0] if doi else ""
+        else:   # Zotero bewaart "2020-05-00 mei 2020"; zonder herkend jaar begint het met 0000
+            jaar = re.search(r"(?<!\d)(1[5-9]|20)\d\d(?!\d)", str(waarde))
+            uit.setdefault(sleutel, {})["jaar"] = jaar[0] if jaar else ""
+    return uit
+
+
 def met_zelfde_tekst(gemarkeerd: set[str]) -> set[str]:
     """Alle bronnen in de index die een stuk delen met een gemarkeerd item: hetzelfde document onder een andere sleutel.
     De hele bron telt, want alleen het gelijke stuk weglaten laat de rest van het document door."""
@@ -836,7 +856,9 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
     alleen_hier(MODEL, VERTALER)
     lezer = LocalZoteroReader()
     try:
-        mag, gemarkeerd = zotero_stand(zotero_verbinding(lezer))
+        con = zotero_verbinding(lezer)
+        mag, gemarkeerd = zotero_stand(con)
+        gegevens = brongegevens(con)
     finally:
         lezer.close()
     dubbel = met_zelfde_tekst(gemarkeerd) & mag
@@ -878,7 +900,9 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
         fragmenten = []
         for laag, label in LABELS.items():
             for t in om_en_om(treffers[r, laag], aantal):
-                fragmenten.append({"laag": laag, "label": label, "auteurs": t.get("auteurs", ""),   # een pagina heeft er geen
+                bron = gegevens.get(t["sleutel"], {}) if laag == "bibliotheek" else {}   # een pagina heeft deze gegevens niet
+                fragmenten.append({"laag": laag, "label": label, "auteurs": t.get("auteurs", ""), 
+                                   **{k: bron.get(k, "") for k in ("jaar", "doi", *BRONVELDEN.values())},
                                    **{k: t[k] for k in ("sleutel", "stuk", "score", "titel", "tekst")}})
                 tellers[laag] += 1
         uit.append({**kop, "fragmenten": fragmenten})
