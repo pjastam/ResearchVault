@@ -398,8 +398,10 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
 - After you type a question, a local model proposes the translation (Dutch to English or the
   reverse) on a line you can edit. Press Enter to search in both languages, or empty the line to
   search with your own question only. The two result lists are merged by rank, not by score,
-  into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms are
-  in `VAKTERMEN` at the top of the script. A question from a file (`--vraag`) is not translated.
+  into 20 results per layer (`--aantal` changes that). Fixed translations of technical terms come
+  from your own list: `cp vaktermen.example.toml .claude/vaktermen.toml`, then put in your terms.
+  The first English term of each entry is the one used. Without a readable list the script stops
+  as soon as it has to translate. A question from a file (`--vraag`) is not translated.
 - Put a term between double quotes to see only passages that contain it literally:
   `wat betekent "NZa"?`. Whole words only; capitals count if the term has them. With several terms
   a passage must contain them all.
@@ -563,6 +565,8 @@ PYTHONPATH=bin $PY -B -m unittest discover -s tests -p 'test_*.py'
 | `bin/paden.py`<!--verify: path=bin/paden.py--> | The one place where paths and settings are defined |
 | `feedreader-list.example.txt` | Example feed list |
 | `.claude/feedreader-list.txt` | Your feed list (not in git) |
+| `vaktermen.example.toml` | Example list of technical terms with their translation |
+| `.claude/vaktermen.toml` | Your list of technical terms (not in git) |
 | `.claude/score_log.jsonl` | Everything the chain has scored, with its labels (not in git) |
 | `.claude/go_queue.jsonl`, `skip_queue.jsonl`, `star_queue.txt` | Queues between the server, the scorer and the workers (not in git) |
 | `.claude/selecties/`, `.claude/selectie_keuzes.jsonl` | Selection lists, and what you chose (not in git) |

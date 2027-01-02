@@ -23,6 +23,8 @@ CLAUDE.local.md
 .claude/star_queue.txt
 # Je eigen feedlijst; het voorbeeld is feedreader-list.example.txt
 .claude/feedreader-list.txt
+# Je eigen vaktermen; het voorbeeld is vaktermen.example.toml
+.claude/vaktermen.toml
 .claude/transcript_cache/
 .claude/article_cache/
 

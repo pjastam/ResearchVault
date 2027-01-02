@@ -1,0 +1,17 @@
+# Example list of technical terms for bin/zoeklaag.py. Copy this file to .claude/vaktermen.toml and replace the terms with your own.
+# canoniek  the Dutch term
+# ook       optional: other Dutch terms for the same concept
+# en        English terms; the first one is used to translate a question, the rest are synonyms
+
+[[equivalent]]
+canoniek = "Risicoverevening"
+en = ["risk equalization", "risk equalisation"]
+
+[[equivalent]]
+canoniek = "Antiselectie"
+ook = ["averechtse selectie"]
+en = ["adverse selection"]
+
+[[equivalent]]
+canoniek = "Zorgverzekeraar"
+en = ["health insurer"]

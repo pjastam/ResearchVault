@@ -32,6 +32,9 @@ def vector(tekst: str) -> list[float]:
     return [x / n for x in v]
 
 
+VOORBEELD = BIN.parent / "vaktermen.example.toml"
+
+
 class Basis(unittest.TestCase):
     def setUp(self):
         tijdelijk = tempfile.TemporaryDirectory()
@@ -39,7 +42,8 @@ class Basis(unittest.TestCase):
         self.vault = Path(tijdelijk.name) / "vault"
         (self.vault / "wiki" / "sources").mkdir(parents=True)
         (self.vault / "raw" / "notes").mkdir(parents=True)
-        for doel, naam, waarde in ((zoeklaag, "MAP", self.vault / ".zoeklaag"), (zoeklaag.paden, "VAULT", self.vault)):
+        for doel, naam, waarde in ((zoeklaag, "MAP", self.vault / ".zoeklaag"), (zoeklaag.paden, "VAULT", self.vault),
+                                   (zoeklaag.paden, "VAKTERMEN_FILE", VOORBEELD)):
             p = mock.patch.object(doel, naam, waarde)
             p.start()
             self.addCleanup(p.stop)
@@ -140,7 +144,7 @@ class Auteur(unittest.TestCase):
         vertaal.assert_called_once_with("waarom")
 
 
-class BeideTalen(unittest.TestCase):
+class BeideTalen(Basis):
     def test_om_en_om_op_plek_en_elke_bron_een_keer(self):
         def t(sleutel, tekst):
             return {"sleutel": sleutel, "tekst": tekst}
@@ -183,6 +187,26 @@ class BeideTalen(unittest.TestCase):
         self.assertNotIn("van het Nederlands naar het Engels", en)
         self.assertIn("risk equalization = risicoverevening\n", en)
         self.assertIn(", of van het Engels naar het Nederlands.", onbekend)
+
+    def test_vaktermen_eerste_vertaling_telt_en_een_foute_lijst_stopt(self):
+        pad = self.vault / "vaktermen.toml"
+        goed = '[[equivalent]]\ncanoniek = "Appel"\nook = ["Goudrenet"]\nen = ["apple", "pome"]\n[[equivalent]]\ncanoniek = "NZa"\nen = ["NZA"]\n'
+        with mock.patch.object(zoeklaag.paden, "VAKTERMEN_FILE", pad):
+            with self.assertRaisesRegex(zoeklaag.Weigering, "vaktermen.example.toml"):
+                zoeklaag.vaktermen()
+            pad.write_text(goed)
+            self.assertEqual(zoeklaag.vaktermen(), [("appel, goudrenet", "apple"), ("NZa", "NZA")])
+            for inhoud, melding in (("", "geen begrippen"), (goed + "GEHEIM x = 1\n", r"niet te lezen \(regel 8\)"), ("equivalent = 3", "niet te lezen"),
+                                    ("equivalent = [3]", "niet te lezen"), (goed.replace('["NZA"]', "[]"), "begrip 2"),
+                                    (goed.replace('["NZA"]', '"NZA"'), "begrip 2"), (goed.replace('"NZa"', '""'), "begrip 2"),
+                                    (goed.replace('canoniek = "Appel"\n', ""), "begrip 1")):
+                with self.subTest(inhoud):
+                    pad.write_text(inhoud)
+                    with self.assertRaisesRegex(zoeklaag.Weigering, melding) as fout:
+                        zoeklaag.vaktermen()
+                    self.assertNotIn("GEHEIM", str(fout.exception))
+                    with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(zoeklaag.Weigering):
+                        zoeklaag.in_beide_talen("vraag")   # niet stil verder zonder vertaling
 
     def test_vertaling_nagekeken_leeg_of_mislukt(self):
         for uitkomst, antwoord, verwacht in ((["question"], "better question", ["vraag", "better question"]),
@@ -827,6 +851,9 @@ class Leveren(Basis):
             d = self.draai(["appel", "auteur:Pietersen appel"])
         self.assertEqual([(len(v["fragmenten"]), v["vertaling"]) for v in d["vragen"]], [(1, None), (0, None)])
         self.assertIn("zonder vertaling 2", self.scherm)
+        with mock.patch.object(zoeklaag, "vertaal", side_effect=zoeklaag.Weigering("lijst")):   # geen levering met stil slechtere vertalingen
+            self.draai(code=1)
+        self.assertIn("gestopt: lijst", self.scherm)
         with mock.patch.object(zoeklaag, "vertaal", lambda v: v.upper()):   # onvertaald terug
             self.assertIsNone(self.draai()["vragen"][0]["vertaling"])
         self.assertIn("zonder vertaling 1", self.scherm)

@@ -40,6 +40,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tomllib
 import urllib.request
 from itertools import zip_longest
 from pathlib import Path
@@ -52,23 +53,6 @@ MODEL        = "bge-m3"
 VERTALER     = "qwen3.5:9b"
 # Adres vast: anders kan OLLAMA_BASE_URL de tekst naar een andere machine sturen.
 OLLAMA       = "http://localhost:11434"
-# Een voorkeursterm per begrip; het model vertaalt deze anders soms te letterlijk.
-VAKTERMEN    = """\
-risicoverevening = risk equalization
-vereveningsformule = risk equalization formula
-vereveningsresultaat = risk equalization result
-risicoselectie = risk selection
-gunstige-risicoselectie = preferred-risk selection
-antiselectie, averechtse selectie = adverse selection
-gereguleerde concurrentie = regulated competition
-premiedifferentiatie = premium differentiation
-risicodeling = risk sharing
-verzekerdenportefeuille = insurance portfolio
-zorgverzekeraar = health insurer
-ziekenfonds = sickness fund
-zorgkosten = healthcare expenditure
-passende zorg = appropriate care
-modelpolis = standard contract"""
 STUK         = 1500        # tekens per stuk; ook de maat van zotero-mcp
 OVERLAP      = 200
 GEEN_GRENS   = 1_000_000   # zotero-mcp kent geen "onbeperkt": 0 valt terug op zijn standaard
@@ -345,14 +329,36 @@ def taal(vraag: str) -> str | None:
     return None if nl == en else "nl" if nl > en else "en"
 
 
+def vaktermen() -> list[tuple[str, str]]:
+    """(Nederlands, Engels) per begrip uit de eigen lijst; het model vertaalt deze anders soms te letterlijk."""
+    pad = paden.VAKTERMEN_FILE
+    try:
+        paren = []
+        for n, rij in enumerate(tomllib.loads(pad.read_text(encoding="utf-8")).get("equivalent", []), 1):
+            namen, engels = [rij.get("canoniek"), *rij.get("ook", [])], rij.get("en")
+            if not (isinstance(engels, list) and engels and all(isinstance(t, str) and t.strip() for t in namen + engels[:1])):
+                raise Weigering(f"begrip {n} in .claude/{pad.name} mist een naam of een vertaling")
+            # Kleine beginletter, want de namen staan midden in een opdracht; een afkorting blijft staan.
+            paren.append((", ".join(t[0].lower() + t[1:] if t[1:2].islower() else t for t in namen), engels[0]))
+    except FileNotFoundError:
+        raise Weigering(f"geen lijst met vaktermen; kopieer vaktermen.example.toml naar .claude/{pad.name} en zet er je eigen termen in") from None
+    except (OSError, ValueError, TypeError, AttributeError) as fout:
+        regel = re.search(r"at line \d+", str(fout)) if isinstance(fout, tomllib.TOMLDecodeError) else None
+        raise Weigering(f".claude/{pad.name} is niet te lezen" + (f" (regel {regel[0].split()[-1]})" if regel else "")) from None
+    if not paren:
+        raise Weigering(f".claude/{pad.name} bevat geen begrippen")
+    return paren
+
+
 def vertaal(vraag: str) -> str:
     """De vraag in de andere taal, op een regel."""
     # De richting staat vast: moet het model haar raden, dan geeft het een Engelse vraag onvertaald terug (31 dec 2026).
-    bron, termen = taal(vraag), VAKTERMEN
+    bron, paren = taal(vraag), vaktermen()
     richting = {"nl": "van het Nederlands naar het Engels", "en": "van het Engels naar het Nederlands",
                 None: "van het Nederlands naar het Engels, of van het Engels naar het Nederlands"}[bron]
     if bron == "en":
-        termen = "\n".join(" = ".join(reversed(r.split(" = "))) for r in VAKTERMEN.splitlines())
+        paren = [(engels, nederlands) for nederlands, engels in paren]
+    termen = "\n".join(" = ".join(p) for p in paren)
     opdracht = (f"Vertaal de vraag hieronder {richting}. "
                 "Laat namen, afkortingen en aanhalingstekens staan. Beantwoord de vraag niet en geef alleen de vertaling.\n\n"
                 f"Gebruik voor deze vaktermen altijd deze vertaling:\n{termen}\n\nVraag: {vraag}")
@@ -387,6 +393,8 @@ def in_beide_talen(vraag: str) -> list[str]:
     print("vertalen ...", flush=True)
     try:
         voorstel = vertaal(zonder_auteur(vraag)[0])
+    except Weigering:   # een lijst die ontbreekt of fout is, geeft ongemerkt slechtere vertalingen
+        raise
     except Exception as fout:   # zoeken gaat door zonder vertaling
         print(f"vertalen mislukt ({type(fout).__name__}); typ de vertaling zelf of laat de regel leeg")
         voorstel = ""
@@ -879,6 +887,8 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
             vertaling = zonder_auteur(eigen)[0] or vertaal(kaal)   # wat de gebruiker nakeek gaat voor
             if not vertaling or plat(vertaling) == plat(kaal):   # onvertaald terug is geen vertaling
                 vertaling = None
+        except Weigering:
+            raise
         except Exception as fout:   # zoeken gaat door in een taal; de levering meldt het
             print(f"FOUT vertalen: {type(fout).__name__}")   # logboek
             vertaling = None

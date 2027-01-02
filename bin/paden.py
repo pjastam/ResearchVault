@@ -26,6 +26,7 @@ VAULT = REPO / "vault"
 MACHINE_ENV = Path(os.environ.get("RESEARCHVAULT_ENV") or Path.home() / "bin" / ".researchvault-env")
 
 FEEDS_FILE       = DATA / "feedreader-list.txt"
+VAKTERMEN_FILE   = DATA / "vaktermen.toml"   # vaste vertalingen voor de zoeklaag
 SCORE_LOG        = DATA / "score_log.jsonl"
 SKIP_QUEUE       = DATA / "skip_queue.jsonl"
 GO_QUEUE         = DATA / "go_queue.jsonl"
