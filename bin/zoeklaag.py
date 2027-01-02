@@ -518,6 +518,11 @@ def paginas(vault: Path) -> dict[str, list[tuple[Path, str, str]]]:
     return uit
 
 
+def paginacode(pad: Path) -> str:
+    """Een bestandsnaam is een titel, dus scherm en levering krijgen een code."""
+    return "p" + hashlib.sha256(pad.name.encode()).hexdigest()[:8]
+
+
 def zoek_in_paginas(bladen, vectoren, embed, splits, aantal: int, termen) -> list[list[dict]]:
     """Een lijst per vraag; de pagina's gaan maar een keer door het model."""
     rijen = [(pad, titel, nr, s[0]) for pad, titel, tekst in bladen
@@ -532,8 +537,7 @@ def zoek_in_paginas(bladen, vectoren, embed, splits, aantal: int, termen) -> lis
                 continue
             score = sum(float(a) * float(b) for a, b in zip(vector, v))
             if pad not in beste or score > beste[pad]["score"]:
-                # Een bestandsnaam is een titel, dus het scherm krijgt een code.
-                beste[pad] = {"sleutel": "p" + hashlib.sha256(pad.name.encode()).hexdigest()[:8], "score": score,
+                beste[pad] = {"sleutel": paginacode(pad), "score": score,
                               "stuk": nr, "titel": titel, "tekst": stuk, "link": pad.as_uri()}
         uit.append(sorted(beste.values(), key=lambda t: -t["score"])[:aantal])
     return uit
@@ -858,9 +862,10 @@ def schone_paginas(mag: set[str]) -> tuple[dict[str, list], dict[str, int]]:
     return uit, weg
 
 
-def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
+def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int, sleutels: list[str] = ()) -> int:
     """Per vraag de best passende fragmenten per laag, in een bestand dat alleen de gebruiker kan lezen. Losse bijlagen
-    en treffers in een literatuurlijst doen niet mee. Raakt uitslag.html niet."""
+    en treffers in een literatuurlijst doen niet mee. Raakt uitslag.html niet.
+    `sleutels` zijn bronnen die eerder geleverd zijn: de levering noemt onder "geweigerd" welke daarvan nu niet (meer) mee mogen."""
     instellingen()
     if not (MAP / "chroma_db").is_dir():
         raise Weigering("er is nog geen index; start eerst 'bijwerken'")
@@ -877,6 +882,8 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
     dubbel = met_zelfde_tekst(gemarkeerd) & mag
     mag -= dubbel
     bladen, weg = schone_paginas(mag)
+    nu = mag | {f"{laag}:{paginacode(pad)}" for laag, blad in bladen.items() for pad, _, _ in blad}
+    geweigerd = [s for s in sleutels if s not in nu]
 
     rijen = []   # per vraag: wat erover in de levering komt, auteurs, varianten
     for vraag, eigen in vragen:
@@ -925,11 +932,13 @@ def lever(toon, vragen: list[tuple[str, str]], doel: Path, aantal: int) -> int:
     if any(f["laag"] == "bibliotheek" and f["sleutel"] not in mag for v in uit for f in v["fragmenten"]):
         raise Weigering("een fragment hoort bij een bron die niet mee mag; niets geleverd")
     with os.fdopen(os.open(doel, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"vragen": uit, "weggevallen_paginas": weg, "gemarkeerd": len(gemarkeerd), "zelfde_tekst": len(dubbel)}, f, ensure_ascii=False)
+        json.dump({"vragen": uit, "weggevallen_paginas": weg, "gemarkeerd": len(gemarkeerd), "zelfde_tekst": len(dubbel), "geweigerd": geweigerd}, f, ensure_ascii=False)
     toon(f"vragen {len(uit)}, zonder vertaling {sum(v['vertaling'] is None for v in uit)}, gemarkeerde publicaties {len(gemarkeerd)}, "
          f"ook geweigerd om dezelfde tekst {len(dubbel)}")
     toon("geleverd: " + ", ".join(f"{k} {n}" for k, n in tellers.items()))
     toon("weggevallen pagina's: " + ", ".join(f"{k} {n}" for k, n in weg.items()))
+    if sleutels:
+        toon(f"eerder geleverd en nu geweigerd: {len(geweigerd)} van {len(sleutels)}")
     return 0
 
 
@@ -948,6 +957,16 @@ def lees_vragen(pad: Path) -> list[tuple[str, str]]:
     return vragen
 
 
+def lees_sleutels(pad: Path) -> list[str]:
+    try:
+        sleutels = json.loads(pad.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sleutels = None
+    if not isinstance(sleutels, list) or not all(isinstance(s, str) for s in sleutels):
+        raise Weigering("het bestand met sleutels heeft niet de goede vorm")
+    return sleutels
+
+
 # ── Start ────────────────────────────────────────────────────────────────────
 
 def main(argv=None) -> int:
@@ -964,10 +983,12 @@ def main(argv=None) -> int:
     s.add_argument("--vragen", type=Path, required=True, help="JSON-bestand: een lijst vragen, elk met of zonder nagekeken vertaling")
     s.add_argument("--uit", type=Path, required=True, help="nieuw bestand voor de fragmenten; mag nog niet bestaan")
     s.add_argument("--aantal", type=int, default=10, help="fragmenten per vraag en per laag (standaard 10)")
+    s.add_argument("--sleutels", type=Path, help="JSON-bestand: eerder geleverde sleutels (ABCD1234, wiki:p1a2b3c4); meldt welke nu niet mee mogen")
     a = p.parse_args(argv)
     try:
         if a.opdracht == "lever":
             vragen = lees_vragen(a.vragen)
+            sleutels = lees_sleutels(a.sleutels) if a.sleutels else []
             if a.uit.exists():
                 raise Weigering("het uitvoerbestand bestaat al; niets overschreven")
         if a.opdracht == "zoek":
@@ -989,7 +1010,7 @@ def main(argv=None) -> int:
                     if a.opdracht == "zoek":
                         return zoek(toon, vragen, max(1, a.aantal))
                     if a.opdracht == "lever":
-                        return lever(toon, vragen, a.uit, max(1, a.aantal))
+                        return lever(toon, vragen, a.uit, max(1, a.aantal), sleutels)
                     return (omzetten if a.opdracht == "omzetten" else bijwerken)(toon, a.limiet)
                 except Weigering:
                     raise

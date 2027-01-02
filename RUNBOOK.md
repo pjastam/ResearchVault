@@ -432,6 +432,8 @@ open vault/.zoeklaag/uitslag.html                        # the readable result
   translation and the best passages per layer, each with its item key, authors, year, DOI, journal,
   volume, issue, pages and web address. All but the authors come from Zotero itself.
   Publications tagged `vertrouwelijk` are always left out. It refuses when no item carries that tag.
+  With `--sleutels FILE`, a JSON list of keys delivered earlier (`ABCD1234`, or `wiki:p1a2b3c4` for a page), the output also
+  lists under `geweigerd` the keys that may no longer be used: tagged since, a duplicate of a tagged item, deleted or unknown.
 - `gestopt: instellingen wijken af` means that `config.json` in that folder was changed. The script
   refuses, because zotero-mcp could otherwise open and wipe the index used for scoring.
 

@@ -646,7 +646,7 @@ class Leveren(Basis):
         map_.mkdir(exist_ok=True)
         (map_ / f"{naam}.md").write_text(f"---\ntitle: {naam}\nstatus: published\n{blok}{bronnen}---\nPAGINA{naam.upper()} {tekst}\n")
 
-    def draai(self, vragen=("appel",), code=0, aantal=10):
+    def draai(self, vragen=("appel",), code=0, aantal=10, extra=()):
         b, doel = self.vault.parent / "vragen.json", self.vault.parent / "uit.json"
         doel.unlink(missing_ok=True)
         b.write_text(json.dumps(list(vragen)))
@@ -657,7 +657,7 @@ class Leveren(Basis):
             os.dup2(f.fileno(), 1)
             try:
                 with os.fdopen(os.dup(1), "w") as s, contextlib.redirect_stdout(s):
-                    uitkomst = zoeklaag.main(["lever", "--vragen", str(b), "--uit", str(doel), "--aantal", str(aantal)])
+                    uitkomst = zoeklaag.main(["lever", "--vragen", str(b), "--uit", str(doel), "--aantal", str(aantal), *extra])
                     s.flush()
             finally:
                 os.dup2(oud, 1)
@@ -711,6 +711,23 @@ class Leveren(Basis):
         self.item("WEGGOOI1", "WEGGEGOOID appel", weg=True)
         self.index.upsert_documents(["SPOOK appel"], [{"title": "x"}], ["SPOOK001#0"])
         self.assertEqual(self.sleutels(self.draai()), {"SCHOON01"})
+
+    def test_eerder_geleverde_sleutels_opnieuw_getoetst(self):
+        self.item("DUBBEL01", "geheimetekst  over een appel")
+        self.item("WEGGOOI1", None, weg=True)
+        self.synto(goed=(["raw/SCHOON01.md"], []), fout=(["raw/GEHEIM01.md"], []))
+        self.onderwerp("fout")   # schoon, met dezelfde bestandsnaam als de geweigerde begrippagina
+        code = {n: zoeklaag.paginacode(Path(f"{n}.md")) for n in ("goed", "fout")}
+        mag = ["SCHOON01", f"wiki:{code['goed']}", f"onderwerp:{code['fout']}"]
+        niet = ["GEHEIM01", "DUBBEL01", "WEGGOOI1", "ONBEKEND", f"wiki:{code['fout']}", "notitie:p00000000"]
+        b = self.vault.parent / "sleutels.json"
+        b.write_text(json.dumps(mag + niet))
+        self.assertEqual(self.draai(extra=("--sleutels", str(b)))["geweigerd"], niet)
+        self.assertIn("nu geweigerd: 6 van 9", self.scherm)
+        self.assertEqual(self.draai()["geweigerd"], [])
+        for inhoud in ('{"a": 1}', "[1]", "geen json"):
+            b.write_text(inhoud)
+            self.draai(code=1, extra=("--sleutels", str(b)))
 
     def test_losse_bijlagen_doen_niet_mee(self):
         zoeklaag.open_index(zoeklaag.LOS).upsert_documents(["LOSSETEKST appel"], [{"title": "x"}], ["LOSBIJL1#0"])
